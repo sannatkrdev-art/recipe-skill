@@ -1,0 +1,4 @@
+Everything in this assets/ folder (bottle.glb, kit-assets.js, plates.js, plates/) was made for this skill: the bottle
+was modelled from code and rendered in Blender Cycles. No downloaded models, textures or HDRIs were used.
+Released under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/): use, change and ship these files in any
+project, commercial or not, without attribution.

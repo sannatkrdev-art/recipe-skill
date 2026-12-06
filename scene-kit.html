@@ -1,0 +1,1596 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAME</title>
+<meta name="description" content="ONE LINE ABOUT THE PRODUCT">
+<!--
+SCENE KIT v2 (tested: three.js 0.187.0, Chrome, 1440x900 + 1080x1920, 60 fps on an Apple M-series GPU)
+[KIT] blocks work as they are. Lines marked ADAPT are the ones to change.
+URL hooks: ?shot=N jumps to shot N (reveals done, camera snapped). Add &check to outline text that overlaps
+the object, leaves the phone safe area or is clipped (red/orange boxes + a banner). ?perf records frame cost.
+PLAN (write yours here: subject, one idea, 3 words, hero object, real behaviour, shot list, the one act, first frame)
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- ADAPT: fonts. Keep display=block (no fallback flash on frame one). -->
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800&family=Albert+Sans:wght@400;500&display=block" rel="stylesheet">
+<style>
+/* ===================== [KIT] TOKENS ===================== */
+:root{
+  /* ADAPT colours. DARK studio is the default: glass, liquid and metal read best against dark.
+     For a matte/paper/ceramic subject a LIGHT studio may suit better: see the light set in the comment below. */
+  --bg:#0A0C0F;      /* page + backdrop top: near-black (the premium default). body background = this (no flash before WebGL) */
+  --bg-2:#111418;    /* backdrop bottom + floor */
+  --glow:#2C333A;    /* the soft studio light behind the object: a cold grey, not a colour */
+  --ink:#F2F4F5;     /* text */
+  --ink-2:#9AA2A9;   /* secondary text */
+  --line:#242A30;    /* rules, giant wordmark */
+  --tint:#BFE1DA;    /* material tint (glass/liquid) */
+  --accent:#F2A33A;  /* the ONE accent: tappable part (it glows), primary button, active dot */
+  --on-accent:#0A0C0F; /* text on the accent button: check 4.5:1 */
+  --edge:#F4F8FA;    /* glass Fresnel edge: light on dark studios, dark ink on light studios */
+  /* LIGHT set: --bg:#E9F0EE --bg-2:#D3E0DD --glow:#FFFFFF --ink:#0D2226 --ink-2:#47605F --line:#C9D6D3 --edge:#0D2226,
+     and in CONFIG: studio.surround '#A9BCBF', glass.edgeAmount 0.8, glass.edgePower 1.8, pool.amount 0.2. */
+
+  --font-display:"Big Shoulders Display", "Arial Narrow", sans-serif;
+  --font-text:"Albert Sans", "Helvetica Neue", sans-serif;
+
+  --h1:clamp(72px,10vw,176px);
+  --h2:clamp(56px,6.5vw,112px);
+  --num:40px; --body:18px; --label:14px; --btn:15px; --small:13px;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:72px;--s9:112px;--s10:168px;
+  --margin:max(24px,4vw); --gutter:24px;
+  --ease-out:cubic-bezier(0.16,1,0.3,1);
+}
+@media (max-aspect-ratio:4/5){
+  :root{ --h1:15vw; --h2:12vw; --num:8.4vw; --body:3.4vw; --label:2.6vw; --btn:2.8vw; --small:2.4vw; --margin:9vw; }
+}
+
+/* ===================== [KIT] BASE ===================== */
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg);color:var(--ink);-webkit-text-size-adjust:100%}
+body{background:var(--bg);font-family:var(--font-text);font-size:var(--body);line-height:1.5;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block;z-index:0}
+.grain{position:fixed;inset:0;pointer-events:none;z-index:50;opacity:.07;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='240' height='240' filter='url(%23n)'/></svg>")}
+/* text-safe scrim: functional, not decoration. Strength per shot = CONFIG.shots[i].scrim (JS sets --scrim). */
+.scrim{position:fixed;inset:0;pointer-events:none;z-index:5;opacity:var(--scrim,0);
+  background:linear-gradient(90deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 70%,transparent) 38%,transparent 62%)}
+.scrim.flip{background:linear-gradient(270deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 70%,transparent) 38%,transparent 62%)}
+@media (max-aspect-ratio:4/5){
+  .scrim,.scrim.flip{background:linear-gradient(180deg,var(--bg) 0%,color-mix(in srgb,var(--bg) 82%,transparent) 44%,transparent 68%)}
+}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+/* ===================== [KIT] NAV ===================== */
+.nav{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;align-items:center;justify-content:space-between;padding:var(--s5) var(--margin)}
+.brand{font-family:var(--font-display);font-weight:800;font-size:32px;line-height:1;text-transform:uppercase}
+.nav-links{display:flex;align-items:center;gap:var(--s6);font-size:var(--btn);font-weight:500}
+.nav-links a:not(.btn){position:relative;padding:var(--s3) 0}
+
+/* ===================== [KIT] CONTROLS ===================== */
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--s5);border-radius:999px;background:var(--accent);color:var(--on-accent);font-family:var(--font-text);font-weight:500;font-size:var(--btn);line-height:1;border:0;cursor:pointer;transition:transform 160ms var(--ease-out),background-color 160ms}
+.btn:hover{background:color-mix(in srgb,var(--accent) 85%,#fff)}
+.btn:active{transform:scale(.97)}
+.link{position:relative;display:inline-flex;align-items:center;min-height:44px;font-weight:500;font-size:var(--btn)}
+.link::after,.nav-links a:not(.btn)::after{content:"";position:absolute;left:0;right:0;bottom:10px;height:1px;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform 200ms var(--ease-out)}
+.link:hover::after,.nav-links a:not(.btn):hover::after{transform:scaleX(1)}
+.link:active{opacity:.7}
+
+/* ===================== [KIT] SECTIONS + GRID ===================== */
+main{position:relative;z-index:10}
+.sec{position:relative;height:calc(var(--h,100) * 1vh)}
+.frame{height:100vh;display:grid;grid-template-columns:repeat(12,1fr);column-gap:var(--gutter);padding:0 var(--margin);align-items:center}
+.copy{grid-column:1 / span 5;container-type:inline-size;min-width:0}
+.sec[data-side="right"] .copy{grid-column:8 / span 5}
+.hero .copy{grid-column:1 / span 6}
+.label{display:block;font-size:var(--label);font-weight:500;line-height:1.2;letter-spacing:.01em;color:var(--ink-2);margin-bottom:var(--s4)}
+/* headlines: size is capped by the column width (cqi) so long words shrink instead of clipping. Aim for <= 10 characters a line. */
+.h1,.h2{font-family:var(--font-display);font-weight:800;text-transform:uppercase;letter-spacing:-.01em;text-wrap:balance;overflow-wrap:break-word}
+.h1{font-size:min(var(--h1),21cqi);line-height:.86}
+.h2{font-size:min(var(--h2),16cqi);line-height:.88}
+.body{max-width:36ch;margin-top:var(--s5);color:var(--ink);text-wrap:pretty}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3) var(--s5);margin-top:var(--s6)}
+.spec{margin-top:var(--s6);max-width:30ch;border-top:1px solid var(--line)}
+.spec div{display:flex;justify-content:space-between;align-items:baseline;padding:var(--s3) 0;border-bottom:1px solid var(--line)}
+.spec dt{font-size:var(--label);font-weight:500;color:var(--ink-2)}
+.spec dd{font-family:var(--font-display);font-weight:800;font-size:var(--num);line-height:1;font-variant-numeric:tabular-nums}
+.spec dd small{font-family:var(--font-text);font-weight:500;font-size:var(--label);margin-left:var(--s2)}
+.rows{margin-top:var(--s6);border-top:1px solid var(--line);max-width:44ch}
+.row{display:grid;grid-template-columns:minmax(max-content,1fr) 1.5fr auto;align-items:center;gap:var(--s4);width:100%;min-height:56px;padding:var(--s3) 0;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color 160ms}
+.row:hover{background:color-mix(in srgb,var(--line) 45%,transparent)}
+.row:active{transform:scale(.99)}
+.row .name{font-family:var(--font-display);font-weight:800;font-size:calc(var(--num) * .8);line-height:1;text-transform:uppercase;display:flex;align-items:center;gap:var(--s3);white-space:nowrap}
+.row .name::before{content:"";width:8px;height:8px;border-radius:999px;background:var(--accent);transform:scale(0);transition:transform 200ms var(--ease-out)}
+.row[aria-pressed="true"] .name::before{transform:scale(1)}
+.row .note{font-size:var(--label);color:var(--ink-2)}
+.row .pack{font-size:var(--small);color:var(--ink-2);white-space:nowrap}
+
+/* the one act: hit area over the tappable part */
+.act{--r:36px;position:fixed;z-index:15;left:0;top:0;width:calc(var(--r) * 2);height:calc(var(--r) * 2);margin:calc(var(--r) * -1) 0 0 calc(var(--r) * -1);border-radius:999px;border:0;background:transparent;font:inherit;color:inherit;cursor:pointer;opacity:0;pointer-events:none;transition:opacity 200ms}
+.act.on{opacity:1;pointer-events:auto}
+.act:hover{outline:1px solid color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:4px}
+.act:active{transform:scale(.94)}
+.act-hint{position:absolute;left:calc(100% + 16px);top:50%;transform:translateY(-50%);white-space:nowrap;font-size:var(--label);font-weight:500;color:var(--ink)}
+
+.foot{position:relative;z-index:10;background:var(--ink);color:var(--bg);padding:var(--s9) var(--margin) var(--s7)}
+.foot .big{font-family:var(--font-display);font-weight:800;text-transform:uppercase;font-size:var(--h2);line-height:.88}
+.foot nav{display:flex;flex-wrap:wrap;gap:var(--s6);margin-top:var(--s8);font-size:var(--btn);font-weight:500}
+.foot nav a{min-height:44px;display:inline-flex;align-items:center}
+.foot p{margin-top:var(--s5);font-size:var(--small)}
+
+/* ===================== [KIT] REVEAL: rise into a line clipped top/bottom only (never sideways) ===================== */
+.ln{display:block;clip-path:inset(-0.06em -100vw 0 -100vw);padding-bottom:.04em;margin-bottom:-.04em}
+.ln>span{display:block}
+.js .rv .ln>span{transform:translateY(105%);transition:transform 700ms var(--ease-out);transition-delay:calc(var(--i,0) * 70ms)}
+.js .rv .up{transform:translateY(.6em);opacity:0;transition:transform 700ms var(--ease-out),opacity 700ms var(--ease-out);transition-delay:calc(var(--i,0) * 70ms)}
+.js .rv.in .ln>span,.js .rv.in .up{transform:none;opacity:1}
+.still *{transition:none!important}
+
+/* ===================== [KIT] PORTRAIT (aspect, not width). Words stay inside x 9-86%, y 13-77%. ===================== */
+@media (max-aspect-ratio:4/5){
+  .nav{padding:13.5vh 14.5vw 0 var(--margin)}
+  .brand{font-size:7vw}
+  .nav-links a:not(.btn){display:none}
+  .frame{display:block;padding:21vh var(--margin) 0}
+  .copy,.sec[data-side="right"] .copy{max-width:77vw}
+  /* hero: big headline full width (it may cross the object's neck: designed), body + buttons in a column left of the object */
+  .hero .body,.hero .actions{max-width:var(--hero-col,46vw)}
+  .body{max-width:none}
+  .btn{min-height:max(44px,6.4vw);padding:0 5vw}
+  .spec,.rows{max-width:77vw}
+  .row{min-height:max(44px,8vw)}
+  .act-hint{left:auto;right:calc(100% + 16px)}
+}
+@media (prefers-reduced-motion:reduce){ .js .rv .ln>span,.js .rv .up{transition:none;transform:none;opacity:1} }
+
+/* [KIT] feature bubbles: hit areas, the card, sound toggle, plain-text fallback */
+.fb-layer{position:fixed;inset:0;z-index:12;pointer-events:none}
+.fb{position:absolute;left:0;top:0;border-radius:50%;border:0;padding:0;background:transparent;cursor:pointer;pointer-events:none}
+.fb.live{pointer-events:auto}
+.fb:focus-visible{outline:2px solid var(--accent);outline-offset:6px}
+.fcard{position:fixed;left:0;top:0;z-index:30;width:min(300px,62vw);padding:var(--s4) var(--s5) var(--s5);background:color-mix(in srgb,var(--bg) 90%,transparent);border-top:2px solid var(--accent);pointer-events:none;opacity:0;scale:var(--s,0);transform-origin:50% 50%}
+.fcard.on{opacity:1}
+.fc-label{display:block;font-size:var(--label);font-weight:500;color:var(--ink-2)}
+.fc-value{display:block;margin-top:var(--s2);font-family:var(--font-display);font-weight:800;font-size:calc(var(--num) * 1.4);line-height:1}
+.fc-line{display:block;margin-top:var(--s2);font-size:var(--label);line-height:1.4}
+.snd{background:none;border:0;color:inherit;font:inherit;font-size:var(--btn);font-weight:500;min-height:44px;cursor:pointer}
+.snd:hover{opacity:.75}
+.feat-list{margin-top:var(--s6);display:grid;gap:var(--s3);max-width:36ch}
+.feat-list div{display:flex;justify-content:space-between;gap:var(--s4);border-bottom:1px solid var(--line);padding-bottom:var(--s2)}
+.feat-list dt{font-size:var(--label);color:var(--ink-2)} .feat-list dd{font-weight:500}
+.gl .feat-list{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0} /* read by screen readers; shown when WebGL fails */
+@media (max-aspect-ratio:4/5){ .fcard{width:58vw} .nav .snd{display:none} }
+
+/* [KIT] seller blocks */
+.trust{list-style:none;margin-top:var(--s5);display:flex;flex-wrap:wrap;gap:var(--s2) var(--s5);font-size:var(--label);color:var(--ink-2)}
+.trust li::before{content:"";display:inline-block;width:6px;height:6px;border-radius:999px;background:var(--ink-2);margin-right:var(--s2);vertical-align:middle}
+.row .price{font-family:var(--font-display);font-weight:800;font-size:calc(var(--num) * .7);white-space:nowrap}
+.offer-meta{margin-top:var(--s5);display:grid;gap:var(--s3)}
+.sub{display:inline-flex;align-items:center;gap:var(--s3);min-height:44px;background:none;border:0;color:inherit;font:inherit;font-weight:500;font-size:var(--btn);cursor:pointer;text-align:left}
+.sub-box{width:20px;height:20px;border:2px solid var(--ink-2);border-radius:4px;display:inline-grid;place-items:center}
+.sub[aria-pressed="true"] .sub-box{background:var(--accent);border-color:var(--accent)}
+.note-small{font-size:var(--small);color:var(--ink-2)}
+.plain{position:relative;z-index:10;background:var(--bg);padding:calc(var(--s9) + 40px) var(--margin) var(--s9)}
+.plain-in{max-width:760px}
+.faq{margin-top:var(--s6);border-top:1px solid var(--line)}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{cursor:pointer;list-style:none;min-height:56px;display:flex;align-items:center;justify-content:space-between;font-weight:500}
+.faq summary::after{content:"+";font-size:1.4em;color:var(--ink-2);transition:transform 200ms var(--ease-out)}
+.faq details[open] summary::after{transform:rotate(45deg)}
+.faq details p{padding:0 0 var(--s5);color:var(--ink-2);max-width:56ch}
+.faq summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.cta-band{background:var(--bg-2)}
+@media (max-aspect-ratio:4/5){ .plain{padding:22vh var(--margin) var(--s8)} .plain-in{max-width:77vw} .trust{display:none} }
+
+/* ?check overlay */
+.chk-bad{outline:3px solid #FF2D2D!important;outline-offset:2px}
+.chk-safe{outline:3px dashed #FF9F1A!important}
+#chk{position:fixed;left:0;right:0;bottom:0;z-index:99;background:#FF2D2D;color:#fff;font:600 18px/1.3 system-ui;padding:10px 16px;white-space:pre-line}
+</style>
+<!-- [KIT] model assets: assets/kit-assets.js defines window.KIT_ASSETS (data URIs, so it works from file:// too).
+     Copy the skill's assets/ folder next to index.html. Without it the kit falls back to the lathe object. -->
+<script src="assets/kit-assets.js"></script>
+<script src="assets/plates.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<script>document.documentElement.classList.add('js')</script>
+<script type="module">
+  // [KIT] prices + subscribe-and-save (plain DOM, no WebGL needed)
+  const rows = document.querySelector('.rows[data-currency]'), sub = document.getElementById('sub');
+  const paint = () => { if (!rows) return; const off = sub?.getAttribute('aria-pressed') === 'true' ? (1 - (+sub.dataset.off || 0) / 100) : 1;
+    rows.querySelectorAll('.price').forEach(p => { p.textContent = rows.dataset.currency + (parseFloat(p.dataset.price) * off).toLocaleString('en-US', { minimumFractionDigits: +(rows.dataset.decimals ?? 2), maximumFractionDigits: +(rows.dataset.decimals ?? 2) }); }); };
+  sub?.addEventListener('click', () => { sub.setAttribute('aria-pressed', sub.getAttribute('aria-pressed') !== 'true'); paint(); });
+  paint();
+</script>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="scrim" id="scrim" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<!-- ADAPT: nav. Brand left, 3 links + one primary button right. Portrait keeps brand + button only. -->
+<nav class="nav" aria-label="Main">
+  <a class="brand" href="#top">NAME</a>
+  <div class="nav-links">
+    <a href="#s1">Detail</a><a href="#s2">Origin</a><a href="#s4">Range</a>
+    <button class="snd" id="sound" type="button" aria-pressed="true">Sound on</button>
+    <a class="btn" href="#s4">Primary action</a>
+  </div>
+</nav>
+
+<main>
+  <!-- =====================================================================
+       [KIT] SECTIONS: one per shot. data-shot = index into CONFIG.shots. data-side = side of the TEXT (opposite the object).
+       --h = section height in vh (100-140, not all equal). Copy: label 1-3 words, headline 2-6 words in 2-3 .ln lines,
+       body 1-3 short sentences. ADAPT every word.
+       ===================================================================== -->
+  <section class="sec hero" id="top" data-shot="0" data-side="left" style="--h:100">
+    <div class="frame"><div class="copy">
+      <h1 class="h1" data-overlap-ok><span class="ln"><span>Say it in</span></span><span class="ln"><span>four words.</span></span></h1>
+      <p class="body">One plain sentence that says what the thing is. One more with a number in it.</p>
+      <div class="actions"><a class="btn" href="#s4">Primary action</a><a class="link" href="#s1">Secondary link</a></div>
+      <!-- [KIT] BENEFITS: 4-6 entries = the bubbles. Tap one: it pops, a small 3D icon + this text come out. ADAPT from the brief.
+           label (1-3 words), value (a number or short fact), data-line (one sentence), data-icon: peak | crystal | zero | drop | glass | leaf | spark.
+           Only honest claims (see SKILL.md): no medical or disease claims. -->
+      <dl class="feat-list" id="features">
+        <div data-icon="peak"><dt>Source</dt><dd data-line="Where it comes from, in one line.">1,234 m</dd></div>
+        <div data-icon="crystal"><dt>Minerals</dt><dd data-line="What is naturally in it, in one line.">00 mg/l</dd></div>
+        <div data-icon="zero"><dt>Sugar</dt><dd data-line="0 sugar, 0 calories, no sweeteners.">0 g</dd></div>
+        <div data-icon="drop"><dt>Hydration</dt><dd data-line="One true line about drinking it.">Fact</dd></div>
+        <div data-icon="glass"><dt>Packaging</dt><dd data-line="What the pack is made of and what happens to it.">Glass</dd></div>
+      </dl>
+    </div></div>
+  </section>
+
+  <section class="sec rv" id="s1" data-shot="1" data-side="left" style="--h:140">
+    <div class="frame"><div class="copy">
+      <span class="label up" style="--i:0">Macro label</span>
+      <h2 class="h2"><span class="ln"><span style="--i:1">Close-up</span></span><span class="ln"><span style="--i:2">headline.</span></span></h2>
+      <p class="body up" style="--i:3">The material fills the frame here. Say one true thing about how it behaves, with a real number.</p>
+    </div></div>
+  </section>
+
+  <section class="sec rv" id="s2" data-shot="2" data-side="right" style="--h:120">
+    <div class="frame"><div class="copy">
+      <!-- [KIT] PROOF: the source story, what is in it (a real table), and how it is made/packed. No fake badges or logos. -->
+      <span class="label up" style="--i:0">Proof label</span>
+      <h2 class="h2"><span class="ln"><span style="--i:1">Where it</span></span><span class="ln"><span style="--i:2">comes from.</span></span></h2>
+      <p class="body up" style="--i:3">Two short sentences: the source story with one number. Then what is in it.</p>
+      <dl class="spec up" style="--i:4">
+        <div><dt>Measure one</dt><dd>148<small>unit</small></dd></div>
+        <div><dt>Measure two</dt><dd>3.7<small>unit</small></dd></div>
+        <div><dt>Measure three</dt><dd>21</dd></div>
+        <div><dt>Added</dt><dd>Nothing</dd></div>
+      </dl>
+      <ul class="trust up" style="--i:5"><li>How it is tested</li><li>Where it is bottled</li><li>What the pack becomes</li></ul>
+      <!-- Certification marks: only real ones the brand holds. Never invent them. -->
+    </div></div>
+  </section>
+
+  <section class="sec rv" id="s3" data-shot="3" data-side="left" style="--h:140">
+    <div class="frame"><div class="copy">
+      <span class="label up" style="--i:0">The act</span>
+      <h2 class="h2"><span class="ln"><span style="--i:1">Two words.</span></span><span class="ln"><span style="--i:2">Do it.</span></span></h2>
+      <p class="body up" style="--i:3">One line that invites the one physical act.</p>
+    </div></div>
+  </section>
+
+  <section class="sec rv" id="s4" data-shot="4" data-side="right" style="--h:110">
+    <div class="frame"><div class="copy">
+      <!-- [KIT] THE OFFER: one row per variant / pack with a real price; subscribe-and-save; delivery note; one action. -->
+      <span class="label up" style="--i:0">Offer label</span>
+      <h2 class="h2"><span class="ln"><span style="--i:1">Pick a</span></span><span class="ln"><span style="--i:2">case.</span></span></h2>
+      <div class="rows up" style="--i:3" role="group" aria-label="Packs" data-currency="$">
+        <button class="row" data-tint="#BFE1DA" aria-pressed="true"><span class="name">First</span><span class="note">Pack size</span><span class="price" data-price="21.00"></span></button>
+        <button class="row" data-tint="#E7D9A8" aria-pressed="false"><span class="name">Second</span><span class="note">Pack size</span><span class="price" data-price="23.00"></span></button>
+        <button class="row" data-tint="#B9CCEB" aria-pressed="false"><span class="name">Third</span><span class="note">Pack size</span><span class="price" data-price="23.00"></span></button>
+      </div>
+      <div class="offer-meta up" style="--i:4">
+        <button class="sub" id="sub" type="button" aria-pressed="false" data-off="10"><span class="sub-box" aria-hidden="true"></span>Subscribe and save 10%</button>
+        <p class="note-small">Delivery note: when it ships and when it is free.</p>
+      </div>
+      <div class="actions up" style="--i:5"><a class="btn" href="#order">Get the first case</a></div>
+    </div></div>
+  </section>
+</main>
+
+<!-- [KIT] after the shots: plain sections on a solid ground. FAQ (3-4 real questions), then the action again. -->
+<section class="plain" id="faq">
+  <div class="plain-in">
+    <span class="label">Questions</span>
+    <h2 class="h2">Short answers.</h2>
+    <div class="faq">
+      <details><summary>Question one?</summary><p>One or two plain sentences.</p></details>
+      <details><summary>Question two?</summary><p>One or two plain sentences.</p></details>
+      <details><summary>Question three?</summary><p>One or two plain sentences.</p></details>
+      <details><summary>Question four?</summary><p>One or two plain sentences.</p></details>
+    </div>
+  </div>
+</section>
+<section class="plain cta-band" id="order">
+  <div class="plain-in">
+    <h2 class="h2">The action, again.</h2>
+    <p class="body">One line: price from, delivery, cancel any time.</p>
+    <div class="actions"><a class="btn" href="#s4">Get the first case</a></div>
+  </div>
+</section>
+
+<!-- [KIT] the one act: the hit area follows the tappable part on screen (shot ACT_SHOT only). ADAPT the two hint texts. -->
+<button class="act" id="act" aria-label="Tap to open"><span class="act-hint" id="actHint" data-closed="Tap the lid" data-open="Close it"></span></button>
+
+<div class="fb-layer" id="fbLayer"></div>
+<div class="fcard" id="fcard" role="status" aria-live="polite"><span class="fc-label"></span><span class="fc-value"></span><span class="fc-line"></span></div>
+
+<footer class="foot">
+  <div class="big">Closing line.</div>
+  <nav aria-label="Footer"><a href="#top">Stockists</a><a href="#top">Contact</a><a href="#top">Instagram</a></nav>
+  <p>If the brand is invented, say so here.</p>
+</footer>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+/* =====================================================================
+   [KIT] CONFIG — every tunable number. Units: the object is ~3.2 tall, ~0.52 wide (radius).
+   ===================================================================== */
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const CONFIG = {
+  name: 'NAME',                 // ADAPT: brand word for the giant wordmark + the print on the object ('' = none)
+  displayFamily: 'Big Shoulders Display', displayWeight: 800, // ADAPT: same family as --font-display
+  fov: 24,                      // long lens. Keep 20-28.
+  // ADAPT hero object: lathe profile [radius, y], base y=0, first/last point radius 0. Jar, can, cup, vase, candle, perfume...
+  plateExposure: 0.85,         // [KIT] brightness of the studio seen through the rendered glass
+  plates: true,                // [KIT] photoreal Cycles plates of the bottle (assets/plates.js) turn as you scroll; false = live 3D model
+  model: 'bottle',             // [KIT] the Blender-made premium bottle from assets/ (glass walls, punt, fluted base, knurled cap,
+                                //       label band, water with a meniscus). null = use the lathe profile below (other products).
+  wall: 0.04,                   // glass wall thickness of the model (bubbles stay inside the water)
+  printLine: 'SPARKLING WATER', // small line printed under the name on the label (18 characters or fewer)
+  liquid: null,                 // ADAPT: null = clear water. A coloured drink in the rendered bottle: its colour, e.g. '#7A4A2A' coffee, '#C9772B' tea
+                                //        (lighter than you think: the render is already dark; check the hero screenshot)
+  profile: [[0,0],[0.47,0],[0.506,0.018],[0.52,0.075],[0.52,1.72],[0.516,1.84],[0.498,1.96],[0.458,2.08],[0.398,2.2],[0.328,2.32],[0.262,2.44],[0.212,2.56],[0.186,2.66],[0.178,2.75],[0.178,3.12],[0,3.12]],
+  liquidY: 2.34,                // liquid surface height (the model's water level: an air gap in the shoulder and neck). null = no liquid.
+  lid: { y: 2.935, radius: 0.219, height: 0.25, glow: 0.3 }, // the tappable part (the model's knurled cap). glow = its colour in the glass
+  print: { y: 1.5, height: 0.5, arcDeg: 110, shot: 2, rot: 1.25 },     // name printed on the object, faces camera in that shot
+  wordmark: { y: 1.15, widthD: 0.62, widthP: 0.94, lift: 0.16 },  // landscape: centred on the object; portrait: centred on screen  // lift = how much lighter than --glow        // giant word BEHIND the object, refracted through it (hero + last shot)
+  glass: { ior: 1.4, thickness: 0.45, roughness: 0.02, attenuationDistance: 3.0, envMapIntensity: 1.6, edgeAmount: 0.35, edgePower: 3.0 },
+  studio: { surround: '#0B0D10', key: 14, rim: 10, top: 2.5, envRotateIntro: 0.45 },
+  pool: { amount: 0.9, radius: 2.6 },   // light pool behind the object (colour = --glow)
+  floor: { reflect: 0.55, caustic: 0.5 },
+  // bubbles: streams from fixed sites (count capped at 40 x 32: more 'bubble feel' = macro shot + light, not more bubbles),
+  // a few big slow wanderers (the macro shot's stars), bubbles clinging to the wall, a micro collar at the surface
+  bubbles: { streams: 18, perStream: 22, rMin: 0.0035, rMax: 0.013, rateMin: 0.17, rateMax: 0.34, calm: 0.55,
+             wanderers: 16, wanderMin: 0.02, wanderMax: 0.05, wanderRate: 0.05, cling: 46, collar: 150, bursts: 8 },
+  droplets: { count: 220, yMin: 0.15, yMax: 2.3, rMin: 0.004, rMax: 0.016 },  // condensation on the outside
+  bokeh: { count: 22, size: 300 },
+  spray: { count: 90 },
+  variants: { spacing: 1.25, back: 0.45 },
+  // ADAPT place: where the product comes from, as a far background. kind: 'mountains' | 'horizon' | 'haze' | 'none'
+  place: { kind: 'mountains', snowLine: 1.9, snowAmt: 0.5, snow: '#646E76', rim: '#5A6670', motes: 90,
+           peakX: 1.7,                                                                   // world x where the range is highest (behind the object)
+           layers: [ { z: -6.6, base: 0.3,  amp: 4.6, freq: 0.22, sharp: 1.0, col: '#1E242A' },  // far: big sharp summits, snow (dark slate)
+                     { z: -6.3, base: 0.1,  amp: 1.5, freq: 0.36, sharp: 0.5, col: '#161B20' },
+                     { z: -6.0, base: -0.3, amp: 0.8, freq: 0.5,  sharp: 0.0, col: '#0D1013' } ] },  // near: soft foothills, darkest
+  // feature bubble homes in the hero shot: [x 0..1, y 0..1 from top, depth z (world, + = toward camera), radius as share of screen height].
+  // Keep them off the text column; the &check overlay flags any that cover words.
+  featureHomes: { d: [[0.585, 0.17, 1.6, 0.065], [0.88, 0.30, 0.8, 0.055], [0.91, 0.70, 2.6, 0.095], [0.52, 0.80, 1.2, 0.06], [0.78, 0.88, 3.4, 0.05], [0.40, 0.92, 2.2, 0.04]],
+                  p: [[0.20, 0.70, 1.6, 0.045], [0.34, 0.86, 2.8, 0.06], [0.92, 0.55, 1.0, 0.032], [0.13, 0.90, 0.6, 0.035], [0.90, 0.88, 3.2, 0.045], [0.46, 0.66, 2.0, 0.03]] },  // last shot: two more objects rise in, one per extra .row
+  // place = 1 shows the place layer in that shot, 0 sinks it away (macro shots).
+  // ADAPT shots, one per section: band = y range to frame; f = fraction of screen height it fills; ax/ay = where the band
+  // centre sits on screen (0..1); d = landscape, p = portrait (aspect < 0.8). tilt = camera height offset (negative = low,
+  // heroic). yaw = object turn. env = studio light rotation (scrolling sweeps the highlights). scrim = text-safe darkening 0..1.
+  shots: [
+    { place:1, band:[0,3.2],     d:{f:0.82,ax:0.68,ay:0.50}, p:{f:0.68,ax:0.66,ay:0.648}, tilt:-0.7, yaw:-0.45, env:0.0, scrim:{d:0,p:0} },
+    { place:0, band:[0.45,1.25], d:{f:1.10,ax:0.66,ay:0.50}, p:{f:0.52,ax:0.50,ay:0.62}, tilt:0.0,  yaw:-0.20, env:0.5, scrim:{d:0.85,p:0.95} },
+    { place:1, band:[0.9,2.6],   d:{f:0.92,ax:0.32,ay:0.52}, p:{f:0.50,ax:0.50,ay:0.97}, tilt:0.25, yaw:1.90, env:1.6, scrim:{d:0,p:0.9} },
+    { place:1, band:[2.3,3.25],  d:{f:0.62,ax:0.66,ay:0.62}, p:{f:0.36,ax:0.64,ay:0.72}, tilt:0.15, yaw:2.10, env:0.9, scrim:{d:0,p:0} },
+    { place:1, band:[0,3.2],     d:{f:0.66,ax:0.33,ay:0.55}, p:{f:0.40,ax:0.50,ay:0.95}, tilt:-0.35,yaw:2.40, env:0.2, scrim:{d:0,p:0}, wide:true },
+  ],
+  damp: 6,
+};
+const ACT_SHOT = 3; // ADAPT: shot where the act lives
+const PLATES = CONFIG.plates !== false && CONFIG.model === 'bottle' && window.KIT_PLATES ? window.KIT_PLATES : null;
+if (PLATES) { CONFIG.droplets.count = 0; CONFIG.bubbles.cling = 0; CONFIG.bubbles.collar = 70; }  // the plates already hold condensation and wall bubbles
+CONFIG.features = [...document.querySelectorAll('#features > div')].map(d => ({ label: d.querySelector('dt').textContent.trim(), value: d.querySelector('dd').textContent.trim(), line: d.querySelector('dd').dataset.line || '', icon: d.dataset.icon || 'spark' }));
+
+const params = new URLSearchParams(location.search);
+const SEC = params.get('sec');                     // ?sec=faq: screenshot a plain section (camera holds the last shot)
+const AT = params.has('at') ? parseFloat(params.get('at')) : null;  // ?at=1.4: screenshot between shots (scroll strip)
+const STILL_SHOT = params.has('shot') ? parseInt(params.get('shot'), 10) : (SEC ? 4 : AT !== null ? Math.round(AT) : null);
+const CHECK = params.has('check'), PERF = params.has('perf');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* [KIT] reveal once on scroll; the hero never reveals */
+const revealEls = [...document.querySelectorAll('.rv')];
+if (STILL_SHOT !== null) { document.documentElement.classList.add('still'); revealEls.forEach(e => e.classList.add('in')); }
+else {
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.25 });
+  revealEls.forEach(e => io.observe(e));
+}
+
+/* =====================================================================
+   [KIT] RENDERER + COLOUR MANAGEMENT (if WebGL fails, the HTML page still reads)
+   ===================================================================== */
+const canvas = document.getElementById('gl');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false }); }
+catch (e) { console.warn('WebGL unavailable; page stays readable without it.'); }
+if (renderer) { document.documentElement.classList.add('gl'); start(); }
+
+async function start() {
+let dpr = Math.min(devicePixelRatio, 2);
+renderer.setPixelRatio(dpr);
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.transmissionResolutionScale = 0.5;   // the refraction is soft anyway; half resolution keeps 60 fps with the place layer
+const C = n => new THREE.Color(css(n));
+await Promise.race([document.fonts.load(`${CONFIG.displayWeight} 200px "${CONFIG.displayFamily}"`), new Promise(r => setTimeout(r, 1500))]);
+
+const scene = new THREE.Scene();
+scene.background = C('--bg');
+const camera = new THREE.PerspectiveCamera(CONFIG.fov, innerWidth / innerHeight, 0.1, 100);
+
+/* =====================================================================
+   [KIT] STUDIO LIGHT (no HDRI): tall strips -> long specular streaks; rims behind -> bright glass edges; accent card
+   ===================================================================== */
+{
+  const env = new THREE.Scene();
+  const basic = (c, s) => { const m = new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }); if (s) m.color.multiplyScalar(s); return m; };
+  env.add(new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), new THREE.MeshBasicMaterial({ color: CONFIG.studio.surround, side: THREE.BackSide })));
+  const panel = (w, h, pos, mat, look = [0, 2, 0]) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.set(...pos); m.lookAt(...look); env.add(m); };
+  const white = new THREE.Color(0xffffff);
+  panel(1.4, 11, [-6, 2, 3.5], basic(white, CONFIG.studio.key));          // key strip, front-left: the long streak
+  panel(0.6, 11, [-4.5, 2, -6], basic(white, CONFIG.studio.rim));          // rim strips behind: bright silhouette edges
+  panel(0.6, 11, [4.5, 2, -6], basic(white, CONFIG.studio.rim));
+  panel(0.5, 9, [6, 2, 2.5], basic(white, CONFIG.studio.rim * 0.5));       // thin kicker right
+  panel(6, 6, [0, 9, 0], basic(white, CONFIG.studio.top), [0, 0, 0]);      // soft top
+  panel(1.0, 0.7, [3.5, 4.5, 5], basic(C('--accent'), 10.0));                 // accent card: warm glint near the top of the glass
+  panel(14, 2, [0, -3, 0], basic(C('--glow'), 1.2), [0, 2, 0]);            // coloured floor bounce
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromScene(env, 0.02).texture;
+  pm.dispose();
+}
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-3, 5, 4); scene.add(sun);
+
+/* =====================================================================
+   [KIT] BACKDROP + FLOOR (the cyc): screen gradient, coloured light pool, floor with contact reflection + caustic
+   ===================================================================== */
+const backU = {
+  uTop: { value: C('--bg') }, uBottom: { value: C('--bg-2') }, uGlow: { value: C('--glow') },
+  uPoolC: { value: new THREE.Vector2(0, 1.6) }, uPoolR: { value: CONFIG.pool.radius }, uPoolAmt: { value: CONFIG.pool.amount },
+};
+const gradGLSL = `
+  vec3 studio(vec2 scr, vec2 w){
+    float t = clamp(scr.y*0.5+0.5,0.,1.);
+    vec3 c = mix(uBottom, uTop, smoothstep(0.,1.,t));
+    float d = length((w-uPoolC)/vec2(uPoolR,uPoolR*1.25));
+    c += uGlow * uPoolAmt * exp(-d*d*1.6);
+    float v = length(scr*vec2(0.85,1.0)); c *= 1.0 - 0.35*smoothstep(0.6,1.5,v); // vignette
+    return c;
+  }`;
+const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(80, 50), new THREE.ShaderMaterial({
+  uniforms: backU, toneMapped: false,
+  vertexShader: `varying vec2 vScr; varying vec3 vW;
+    void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; vScr = gl_Position.xy/gl_Position.w; }`,
+  fragmentShader: `uniform vec3 uTop,uBottom,uGlow; uniform float uPoolR,uPoolAmt; uniform vec2 uPoolC;
+    varying vec2 vScr; varying vec3 vW; ${gradGLSL}
+    void main(){ gl_FragColor = vec4(studio(vScr, vW.xy), 1.);
+      #include <colorspace_fragment>
+    }`,
+}));
+backdrop.position.set(0, 0, -7); scene.add(backdrop);
+
+const floorU = ({ uReflect: { value: CONFIG.floor.reflect }, uCaustic: { value: CONFIG.floor.caustic }, uAccent: { value: C('--accent') }, uObjTint: { value: C('--tint') } });
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 40), new THREE.ShaderMaterial({
+  // the floor is an overlay on the backdrop (no seam): it only darkens (shadow, falloff) and adds light (reflection, caustic)
+  uniforms: floorU, toneMapped: false, transparent: true, depthWrite: false,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  vertexShader: `varying vec3 vW;
+    void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
+  fragmentShader: `uniform vec3 uAccent,uObjTint; uniform float uReflect,uCaustic;
+    varying vec3 vW;
+    float streak(float x, float c, float w){ return exp(-pow((x-c)/w,2.)); }
+    void main(){
+      vec2 p = vW.xz;
+      float dark = 0.45 * smoothstep(-7.0, 5.0, p.y);                                          // floor falls off toward the camera
+      dark = 1.0 - (1.0 - dark) * (1.0 - 0.8*exp(-pow(length(p/vec2(0.75,0.5)),2.)*2.2));      // contact shadow
+      float fade = exp(-max(p.y,0.)*1.6) * step(0.0, p.y) * step(abs(p.x), 0.55);              // contact reflection
+      float refl = streak(p.x,-0.30,0.035) + 0.7*streak(p.x,0.38,0.03) + 0.25*streak(p.x,0.0,0.4);
+      vec3 light = uReflect * fade * refl * mix(vec3(1.), uObjTint, 0.4);
+      vec2 q = (p - vec2(0.42, 0.9)) / vec2(0.45, 0.9);                                         // caustic, thrown forward-right
+      float k = exp(-dot(q,q)*2.5) * (0.75 + 0.25*sin(p.x*22.0+p.y*9.0));
+      light += uCaustic * k * mix(uObjTint, vec3(1.), 0.3) + uAccent * 0.10 * exp(-dot(q*1.6,q*1.6)*3.0);
+      gl_FragColor = vec4(light, dark);
+      #include <colorspace_fragment>
+    }`,
+}));
+floor.rotation.x = -Math.PI / 2; floor.position.z = 13; scene.add(floor);
+
+/* =====================================================================
+   [KIT] PLACE LAYER: a far background that says where the product comes from (CONFIG.place.kind).
+   'mountains' = 2-3 parallax ridge silhouettes from ridged noise, snow line, moonlit rims, drifting mist motes.
+   'horizon' = one low line. 'haze' = motes only. 'none'. All opaque, so the glass refracts them.
+   ===================================================================== */
+const PL = CONFIG.place || { kind: 'none' };
+const placeMeshes = [];
+if (PL.kind === 'mountains' || PL.kind === 'horizon') {
+  const layers = PL.kind === 'horizon' ? [{ z: -6.5, base: 0.15, amp: 0.18, freq: 0.18, col: PL.layers?.[0]?.col || '#16343B' }] : PL.layers;
+  layers.forEach((ly, i) => {
+    const top = ly.base + ly.amp + 0.3, bottom = -4, geo = new THREE.PlaneGeometry(60, top - bottom); geo.translate(0, (top + bottom) / 2, 0); // only the ridge band: no wasted sky pixels
+    const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      toneMapped: false,
+      uniforms: { uCol: { value: new THREE.Color(ly.col) }, uSnow: { value: new THREE.Color(PL.snow || '#CFE3EA') }, uRim: { value: new THREE.Color(PL.rim || '#9FD3E0') },
+        uBase: { value: ly.base }, uAmp: { value: ly.amp }, uFreq: { value: ly.freq }, uSeed: { value: 3.1 + i * 7.7 }, uSnowLine: { value: PL.snowLine ?? 99 }, uSnowAmt: { value: (PL.snowAmt ?? 0.55) * (1 - i * 0.3) },
+        uFog: { value: C('--glow') }, uFogAmt: { value: (layers.length - 1 - i) * 0.22 }, uSharp: { value: ly.sharp ?? 1 }, uPeakX: { value: PL.peakX ?? 1.5 } },
+      vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = vec3(w.x, position.y, w.z); gl_Position = projectionMatrix*viewMatrix*w; }`, // ridge shape in local y: the layer can sink
+      fragmentShader: `uniform vec3 uCol,uSnow,uRim,uFog; uniform float uBase,uAmp,uFreq,uSeed,uSnowLine,uSnowAmt,uFogAmt,uSharp,uPeakX; varying vec3 vW;
+        float h1(float x){ return fract(sin(x*127.1+uSeed)*43758.5453); }
+        float n1(float x){ float i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(h1(i),h1(i+1.),f); }
+        float rg(float x){ return 1.0 - abs(n1(x) * 2.0 - 1.0); }                    // ridged: sharp crests
+        float ridge(float x){
+          float sharp = pow(rg(x), 1.7) * 0.7 + pow(rg(x * 2.4 + 3.3), 2.2) * 0.2 + n1(x * 7.0 + 1.7) * 0.06;
+          float soft = n1(x) * 0.7 + n1(x * 2.1 + 4.0) * 0.25 + n1(x * 6.0) * 0.05;     // foothills: rounded
+          return mix(soft, sharp, uSharp); }
+        void main(){
+          float env = mix(0.45, 1.0, exp(-pow((vW.x - uPeakX) / 7.0, 2.0)));            // the range rises behind the object
+          float x = vW.x*uFreq, h = uBase + uAmp*env*ridge(x), d = h - vW.y;
+          if (d < 0.0) discard;                                                     // sky stays the studio backdrop
+          float slope = (ridge(x+0.02) - ridge(x-0.02)) / 0.04 * uAmp * uFreq;
+          vec3 c = uCol * mix(1.0, 0.55, smoothstep(0.0, 2.5, d));                 // darker down the face
+          float lit = clamp(0.5 - slope * 0.45, 0.0, 1.0);                                     // faces toward the moon
+          float streak = n1(vW.x * 5.0 + vW.y * 0.8) * 0.5 + n1(vW.x * 13.0 - vW.y * 2.0) * 0.25;
+          float snow = smoothstep(uSnowLine - 0.3, uSnowLine + 0.7, vW.y + (streak - 0.35) * 0.7) * (0.45 + 0.55 * lit); // soft snow, shaded
+          c = mix(c, uSnow * (0.55 + 0.4 * lit), snow * uSnowAmt);
+          c += uRim * (1.0 - smoothstep(0.0, 0.09, d)) * (0.1 + 0.35 * lit);                                // soft moonlit rim
+          c *= 0.85 + 0.3 * clamp(-slope * 0.6, -0.5, 0.5);                                         // lit faces vs shadow faces
+          c = mix(c, uFog * 0.7, uFogAmt);                                          // far ridges fade into the air
+          c = mix(c, uFog * 0.6, (1.0 - smoothstep(-0.4, 1.6, vW.y)) * 0.45);        // valley mist: aerial perspective
+          gl_FragColor = vec4(c, 1.);
+          #include <colorspace_fragment>
+        }`,
+    }));
+    m.position.z = ly.z; m.position.y = 0; m.renderOrder = -1; scene.add(m); placeMeshes.push(m);
+  });
+}
+// mist / snow motes: tiny soft dots far behind, drifting sideways and slowly up
+const nMotes = PL.kind === 'none' ? 0 : Math.min(PL.motes ?? 90, 300);
+const moteU = { uClock: { value: 0 }, uPx: { value: 1 }, uCol: { value: new THREE.Color(PL.snow || '#CFE3EA') } };
+if (nMotes) {
+  const mp = new Float32Array(nMotes * 3), ms = new Float32Array(nMotes);
+  let mr = 11; const mrand = () => (mr = (mr * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < nMotes; i++) { mp.set([(mrand() - 0.5) * 22, mrand() * 7 - 0.5, -5.8 + mrand() * 3.5], i * 3); ms[i] = mrand(); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(mp, 3)); g.setAttribute('aSeed', new THREE.BufferAttribute(ms, 1));
+  const motes = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: moteU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `uniform float uClock, uPx; attribute float aSeed; varying float vA;
+      void main(){ vec3 p = position; p.x = mod(p.x + uClock*(0.05+0.08*aSeed) + 11.0, 22.0) - 11.0; p.y = mod(p.y + uClock*0.02*aSeed + 0.5, 7.0) - 0.5;
+        vec4 mv = modelViewMatrix*vec4(p,1.); gl_Position = projectionMatrix*mv; gl_PointSize = (1.5 + 3.0*aSeed*aSeed) * uPx * 6.0 / max(-mv.z, 1.0);
+        vA = (0.25 + 0.5*aSeed) * (0.6 + 0.4*sin(uClock*0.7 + aSeed*30.0)); }`,
+    fragmentShader: `uniform vec3 uCol; varying float vA; void main(){ float r = length(gl_PointCoord-0.5)*2.; if (r>1.) discard; gl_FragColor = vec4(uCol * (1.0-r)*(1.0-r) * vA * 0.5, 1.); }` }));
+  motes.frustumCulled = false; scene.add(motes);
+}
+
+/* =====================================================================
+   [KIT] CANVAS TEXT (cut-out with alphaTest, NOT transparent, so glass refracts it)
+   ===================================================================== */
+function textTexture(word, w, h, color, fontPx, letterSpacing = 0) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  const font = px => `${CONFIG.displayWeight} ${px}px "${CONFIG.displayFamily}", "Arial Narrow", sans-serif`;
+  g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = font(fontPx);
+  if ('letterSpacing' in g) g.letterSpacing = letterSpacing + 'px';
+  let fp = fontPx; while (g.measureText(word).width > w * 0.96 && fp > 20) { fp *= 0.95; g.font = font(fp); }
+  g.fillText(word, w / 2, h * 0.53);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+const word = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.25),
+  new THREE.MeshBasicMaterial({ map: textTexture(CONFIG.name || ' ', 4096, 1024, '#' + C('--glow').lerp(C('--ink'), CONFIG.wordmark.lift).getHexString(), 1100, 10), alphaTest: 0.5, transparent: false, toneMapped: false }));
+word.position.z = -2.2;
+// with a mountain place layer the range is the thing seen through the glass: the giant wordmark is off unless forced
+if (CONFIG.name && (CONFIG.place?.kind !== 'mountains' || CONFIG.wordmark.force)) scene.add(word);
+
+/* =====================================================================
+   [KIT] HERO OBJECT: one LatheGeometry. Glass + liquid = ONE transmissive material per object.
+   makeVessel() builds it, so the last shot can line up variants with other tints.
+   ===================================================================== */
+const spline = new THREE.SplineCurve(CONFIG.profile.map(([r, y]) => new THREE.Vector2(r, y)));
+const lathePts = spline.getSpacedPoints(90).map(p => new THREE.Vector2(Math.max(0, p.x), p.y));
+lathePts[0].set(0, 0); lathePts[lathePts.length - 1].x = 0;
+const radiusAt = y => { let best = 0; for (let i = 1; i < lathePts.length; i++) { const a = lathePts[i - 1], b = lathePts[i];
+  if ((y - a.y) * (y - b.y) <= 0 && a.y !== b.y) best = Math.max(best, a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)); } return best; };
+const latheGeo = new THREE.LatheGeometry(lathePts, 96);
+const edgeU = { uEdgeColor: { value: C('--edge') }, uEdgeAmt: { value: CONFIG.glass.edgeAmount }, uEdgePow: { value: CONFIG.glass.edgePower } };
+function glassMaterial(tint) {
+  const m = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, metalness: 0, transmission: 1, opacity: 1, transparent: false,
+    thickness: CONFIG.glass.thickness, ior: CONFIG.glass.ior, roughness: CONFIG.glass.roughness,
+    attenuationColor: tint, attenuationDistance: CONFIG.glass.attenuationDistance,
+    envMapIntensity: CONFIG.glass.envMapIntensity, specularIntensity: 1, side: THREE.FrontSide,
+  });
+  // Fresnel edge: the outline that makes clear glass read (light on dark studios, dark on light ones)
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, edgeU);
+    sh.fragmentShader = 'uniform vec3 uEdgeColor; uniform float uEdgeAmt, uEdgePow;\n' + sh.fragmentShader.replace('#include <opaque_fragment>',
+      `float ndv = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+       outgoingLight = mix(outgoingLight, uEdgeColor, uEdgeAmt * pow(1.0 - ndv, uEdgePow));
+       #include <opaque_fragment>`);
+  };
+  return m;
+}
+// liquid surface: opaque disc. From below = bright silver mirror (total internal reflection); from above = dark tint; meniscus ring
+const surfU = { uTint: { value: C('--tint') }, uEdge: { value: C('--edge') }, uBg: { value: C('--bg-2') } };
+const surfMat = new THREE.ShaderMaterial({ uniforms: surfU, side: THREE.DoubleSide,
+  vertexShader: `varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader: `uniform vec3 uTint,uEdge,uBg; uniform float uR; varying vec2 vP;
+    void main(){ float r = clamp(length(vP)/uR, 0., 1.);
+      vec3 under = mix(uTint*0.9, vec3(1.15), 0.35 + 0.45*r);
+      vec3 over = mix(uBg*1.4, uTint*0.55, 0.5);
+      vec3 c = gl_FrontFacing ? over : under;
+      c = mix(c, uEdge*1.2, smoothstep(0.80, 0.97, r));
+      gl_FragColor = vec4(c,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+
+/* =====================================================================
+   [KIT] PARTICLES v3: screen-facing bubble impostors drawn AFTER the glass (light + slight darkening overlay).
+   Not refracted by the glass on purpose: that is what stretched opaque spheres into white lozenges.
+   Real behaviour (see reference notes): fixed nucleation streams, many tiny + few large (power law), growth ~ cube root
+   of height, acceleration, slight zig-zag, a few big slow wanderers, bubbles clinging to the wall, a micro collar at the
+   surface, vanish at the surface. Look: clear centre, thin bright rim (total internal reflection), dark lower crescent,
+   one hot specular dot, soft focus by depth. kinds: 0 stream, 1 collar, 2 cling, 3 condensation (outside), 4 spray, 5 wanderer
+   ===================================================================== */
+const B = CONFIG.bubbles, liquidTop = (CONFIG.liquidY ?? 2.6) - 0.03;
+const capN = (v, max) => Math.max(0, Math.min(v | 0, max));        // counts are capped: more feel comes from light, not count
+const nStreams = capN(B.streams, 40), perStream = capN(B.perStream, 32), nWander = capN(B.wanderers, 24), nCling = capN(B.cling, 80), nCollar = capN(B.collar, 200);
+const nSpray = capN(CONFIG.spray.count, 120), nDrop = capN(CONFIG.droplets.count, 400);
+const PROF_N = 24, profU = []; for (let i = 0; i < PROF_N; i++) profU.push(Math.max(0.02, radiusAt(liquidTop * i / (PROF_N - 1)) - (CONFIG.model ? CONFIG.wall : 0)));
+let rnd = 7; const rand = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
+const powerLaw = (lo, hi, p) => lo + (hi - lo) * Math.pow(rand(), p);   // many small, few large
+function bubbleGeometry(list) {
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1,-1,0, 1,-1,0, 1,1,0, -1,1,0]), 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  const o = new Float32Array(list.length * 3), pa = new Float32Array(list.length * 4), ex = new Float32Array(list.length * 2);
+  list.forEach((b, i) => { o.set(b.o, i * 3); pa.set(b.p, i * 4); ex.set(b.e, i * 2); });
+  g.setAttribute('aOrigin', new THREE.InstancedBufferAttribute(o, 3));
+  g.setAttribute('aParams', new THREE.InstancedBufferAttribute(pa, 4));  // phase, rate, size, kind
+  g.setAttribute('aExtra', new THREE.InstancedBufferAttribute(ex, 2));   // seed, stream seed (for calm/fizz)
+  g.instanceCount = list.length;
+  return g;
+}
+const inner = [], outer = [];
+for (let s = 0; s < nStreams; s++) {                                  // nucleation sites: base near the wall, and low on the wall
+  const ang = rand() * Math.PI * 2, onWall = rand() < 0.4;
+  const y0 = onWall ? 0.12 + rand() * 1.0 : 0.03, rad = onWall ? radiusAt(y0) - 0.02 : (0.25 + 0.7 * rand()) * (radiusAt(0.1) - 0.04);
+  const rate = B.rateMin + rand() * (B.rateMax - B.rateMin), size = powerLaw(B.rMin, B.rMax, 2.2), sSeed = rand();
+  for (let i = 0; i < perStream; i++) inner.push({ o: [Math.cos(ang) * rad, y0, Math.sin(ang) * rad], p: [i / perStream, rate, size * (0.8 + 0.4 * rand()), 0], e: [rand(), sSeed] });
+}
+for (let i = 0; i < nWander; i++) {
+  const ang = rand() * Math.PI * 2, rad = Math.sqrt(rand()) * 0.6 * radiusAt(0.5);
+  inner.push({ o: [Math.cos(ang) * rad, 0.05, Math.sin(ang) * rad], p: [rand(), B.wanderRate * (0.7 + 0.6 * rand()), powerLaw(B.wanderMin, B.wanderMax, 1.5), 5], e: [rand(), 0] });
+}
+for (let i = 0; i < nCling; i++) {
+  const ang = rand() * Math.PI * 2, y = 0.08 + Math.pow(rand(), 1.4) * (liquidTop - 0.3);
+  inner.push({ o: [Math.cos(ang), y, Math.sin(ang)], p: [0, 0, powerLaw(B.rMin * 0.8, B.rMax * 1.1, 3), 2], e: [rand(), 0] });
+}
+for (let i = 0; i < nCollar; i++) {
+  const ang = rand() * Math.PI * 2;
+  inner.push({ o: [Math.cos(ang), liquidTop - 0.005 - rand() * 0.012, Math.sin(ang)], p: [rand(), 0, powerLaw(0.0025, 0.008, 2), 1], e: [rand(), rand() * 0.035] });
+}
+const nBurst = capN(B.bursts ?? 8, 24);
+for (let i = 0; i < nBurst; i++) {                                    // a ring + 3 hop droplets per burst site
+  const ang = rand() * Math.PI * 2, f = 0.2 + 0.7 * rand(), o = [Math.cos(ang) * f, 0, Math.sin(ang) * f], ph = rand(), rate = 0.18 + rand() * 0.25;
+  inner.push({ o, p: [ph, rate, 0.012, 6], e: [rand(), 0] });
+  for (let j = 0; j < 3; j++) inner.push({ o, p: [ph, rate, 0.0035 + rand() * 0.003, 7], e: [rand(), rand() * 6.28] });
+}
+for (let i = 0; i < nSpray; i++) {
+  const ang = rand() * Math.PI * 2, up = 0.55 + rand() * 0.45, out = Math.sqrt(1 - up * up);
+  outer.push({ o: [Math.cos(ang) * out, up, Math.sin(ang) * out], p: [0.8 + rand() * 1.6, 0, 0.005 + rand() * 0.014, 4], e: [rand(), 0] });  // spray is outside the glass: depth-tested so the lid hides what is behind it
+}
+const D = CONFIG.droplets;
+for (let i = 0; i < nDrop; i++) {
+  const ang = rand() * Math.PI * 2, y = D.yMin + rand() * (D.yMax - D.yMin), rad = radiusAt(y) + 0.004;
+  outer.push({ o: [Math.cos(ang) * rad, y, Math.sin(ang) * rad], p: [0, 0, powerLaw(D.rMin, D.rMax, 2.5), 3], e: [rand(), 0] });
+}
+const bubGeoIn = bubbleGeometry(inner), bubGeoOut = bubbleGeometry(outer);
+const bubU = {
+  uClock: { value: 20 }, uFizz: { value: 0 }, uPopT: { value: -1 }, uPopY: { value: CONFIG.lid.y }, uTop: { value: liquidTop },
+  uProf: { value: profU }, uFocus: { value: 8 }, uPx: { value: 900 },
+  uRim: { value: C('--edge').lerp(C('--tint'), 0.2) }, uCalm: { value: B.calm }, tMatte: { value: null }, uPlate: { value: new THREE.Vector4(0, 1, 0, 1) }, uUseMatte: { value: 0 }, uKey: { value: new THREE.Vector2(-0.38, 0.45) },
+};
+const f3 = v => v.toFixed(4);
+const bubVS = `
+  uniform float uClock, uFizz, uPopT, uPopY, uTop, uFocus, uPx, uCalm, uUseMatte; uniform float uProf[${PROF_N}]; uniform sampler2D tMatte; uniform vec4 uPlate;
+  attribute vec3 aOrigin; attribute vec4 aParams; attribute vec2 aExtra;
+  varying vec2 vUv; varying float vSoft, vAmt, vDot, vKind, vPx, vRing, vSeed;
+  float profR(float y){ float f = clamp(y / uTop, 0., 1.) * ${PROF_N - 1}.0; int i = int(floor(f)); int j = min(i + 1, ${PROF_N - 1});
+    return mix(uProf[i], uProf[j], fract(f)); }
+  void main(){
+    float phase = aParams.x, rate = aParams.y, size = aParams.z, kind = aParams.w, seed = aExtra.x;
+    vec3 p = aOrigin; float r = size; vAmt = 1.0;
+    vec2 sq = vec2(1.0); vRing = 0.0;
+    if (kind < 0.5 || (kind > 4.5 && kind < 5.5)) {      // streams + wanderers: rise from a fixed start
+      float a = fract(uClock * rate + phase);
+      float y = aOrigin.y + (uTop - aOrigin.y) * pow(a, kind > 4.5 ? 1.25 : 1.6);   // accelerate: spacing widens upward
+      float zig = kind > 4.5 ? 0.022 : 0.003;
+      vec2 xz = aOrigin.xz + vec2(sin(a * 31.0 + seed * 6.28), cos(a * 27.0 + seed * 9.1)) * zig * (0.3 + a);
+      float lim = profR(y) - 0.02 - r; float d = length(xz); if (d > lim) xz *= max(lim, 0.0) / max(d, 1e-4); // stay inside
+      p = vec3(xz.x, y, xz.y);
+      r = size * (0.3 + 0.7 * pow(max(y - aOrigin.y, 0.0) / max(uTop - aOrigin.y, 0.1), 0.333));          // grow ~ cbrt(height)
+      r *= 1.0 - smoothstep(0.965, 1.0, a);                                                                  // vanish at the surface
+      if (kind < 0.5) r *= step(aExtra.y, uCalm + (1.0 - uCalm) * uFizz);                                    // calm: some streams sleep
+      float wob = sin(uClock * 9.0 + seed * 40.0) * smoothstep(0.008, 0.03, r);                             // big ones wobble, flatten (oblate)
+      sq = vec2(1.0 + 0.07 + 0.09 * wob, 1.0 - 0.07 - 0.09 * wob);
+    } else if (kind > 5.5) {                              // surface bursts: a bubble reaches the top -> tiny ring + 2-3 droplets
+      float a = fract(uClock * rate + phase), t = a / 0.14;
+      float rr = (profR(uTop) - 0.03) * length(aOrigin.xz); vec2 dir = normalize(aOrigin.xz + 1e-4);
+      p = vec3(dir.x * rr, uTop + 0.003, dir.y * rr);
+      if (t > 1.0) r = 0.0;
+      else if (kind < 6.5) { r = size * (0.4 + 2.6 * t); vAmt = 1.0 - t; vRing = 1.0; sq = vec2(1.0, 0.45); }     // ring lying on the surface
+      else { float j = aExtra.y; p += vec3(cos(j) * 0.025 * t, 0.05 * sin(3.1416 * t) * (0.6 + 0.4 * seed), sin(j) * 0.025 * t); r = size * (1.0 - 0.5 * t); }
+    } else if (kind < 1.5) {                              // collar: micro bubbles ringing the meniscus
+      float rr = profR(aOrigin.y) - 0.008 - aExtra.y; p = vec3(aOrigin.x * rr, aOrigin.y, aOrigin.z * rr);
+      r = size * (0.85 + 0.3 * sin(uClock * 0.9 + seed * 30.0)) * (1.0 + 0.4 * uFizz);
+    } else if (kind < 2.5) {                              // clinging to the inner wall
+      float rr = profR(aOrigin.y) - 0.012 - size; p = vec3(aOrigin.x * rr, aOrigin.y, aOrigin.z * rr);
+      p.y += sin(uClock * 0.6 + seed * 20.0) * 0.002;
+    } else if (kind > 3.5) {                              // spray burst on the act
+      float t = uPopT; r = (t < 0.0 || t > 1.4) ? 0.0 : size * (1.0 - t / 1.4);
+      p = vec3(0., uPopY + 0.05, 0.) + aOrigin * phase * max(t, 0.) + vec3(0., -2.2 * t * t, 0.);
+    }
+    if (uUseMatte > 0.5 && kind < 7.5 && (kind < 2.5 || kind > 4.5)) {     // photoreal plate: only where the water is
+      vec3 wpos = (modelMatrix * vec4(p, 1.0)).xyz, rel = wpos - modelMatrix[3].xyz;
+      vec3 rightV = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+      vec2 muv = vec2((dot(rel, rightV) - uPlate.x) / (uPlate.y - uPlate.x), (rel.y - uPlate.z) / (uPlate.w - uPlate.z));
+      vec4 mt = texture2D(tMatte, muv); if (max(mt.r, mt.b) < 0.5 || muv.x < 0.0 || muv.x > 1.0) r = 0.0;   // water (R) or water behind the label band (B)
+    }
+    vec4 vc = viewMatrix * modelMatrix * vec4(p, 1.0);
+    if (kind > 2.5 && kind < 3.5) vc.z += r * 3.0;                 // drops sit on the curved glass: nudge toward camera so it does not clip them
+    float dist = -vc.z, px = r * uPx / max(dist, 0.05);
+    vSoft = clamp(abs(dist - uFocus) / (uFocus * 0.22), 0.0, 1.0);                       // circle of confusion
+    float grow = 1.0 + vSoft * 0.8;                                                        // out of focus = bigger, dimmer
+    float minPx = 1.6; vDot = 1.0 - smoothstep(2.0, 4.0, px);                             // tiny ones become sparkle points
+    float shown = max(px * grow, minPx); vAmt *= min(1.0, (px * px) / (minPx * minPx) + 0.15) / (grow * grow * 0.7 + 0.3);
+    if (r <= 0.0) shown = 0.0;
+    vc.xy += position.xy * sq * shown * 1.08 * max(dist, 0.05) / uPx;               // 1.08: room for the uneven edge
+    vUv = position.xy; vKind = kind; vPx = px; vSeed = seed * 6.28 + uClock * (1.5 + seed);
+    gl_Position = projectionMatrix * vc;
+  }`;
+const bubFS = `
+  uniform vec3 uRim; uniform vec2 uKey;
+  varying vec2 vUv; varying float vSoft, vAmt, vDot, vKind, vPx, vRing, vSeed;
+  void main(){
+    float ang = atan(vUv.y, vUv.x), big = smoothstep(8.0, 30.0, vPx);                  // big bubbles: a living, uneven edge
+    float r = length(vUv) * (1.0 + big * (0.045 * sin(3.0 * ang + vSeed) + 0.025 * sin(5.0 * ang - vSeed * 1.3)));
+    if (r > 1.0) discard;
+    if (vRing > 0.5) { float ring = smoothstep(0.7, 0.9, r) * (1.0 - smoothstep(0.9, 1.0, r)); gl_FragColor = vec4(uRim * ring * vAmt * 0.9, 0.0);
+      #include <colorspace_fragment>
+      return; }
+    float w = mix(0.05, 0.5, vSoft);                                  // edge softness grows out of focus
+    float disc = 1.0 - smoothstep(1.0 - w, 1.0, r);
+    vec3 light; float dark;
+    if (vDot > 0.5) {                                                 // sub-pixel bubbles: a soft glint
+      float g = 1.0 - smoothstep(0.0, 1.0, r);
+      light = uRim * g * g * 1.3; dark = 0.0;
+    } else {
+      float r0 = mix(0.55, 0.8, smoothstep(6.0, 40.0, vPx));          // big bubbles: thinner silver line, more clear centre
+      float rim = smoothstep(r0, 0.95, r) * disc;                    // total internal reflection: the silver band
+      rim *= 0.55 + 0.45 * smoothstep(-0.9, 0.7, vUv.y);              // brighter on the lit top
+      float cres = smoothstep(0.35, 0.8, r) * (1.0 - smoothstep(-0.75, 0.05, vUv.y)) * disc;  // dark lower crescent
+      float lens = (1.0 - smoothstep(0.0, 0.7, length((vUv - vec2(0.0, -0.35)) * vec2(1.0, 1.6)))) * 0.05; // faint inverted light
+      float s1 = 1.0 - smoothstep(0.0, mix(0.13, 0.3, vSoft), length((vUv - uKey) * vec2(1.25, 0.6))); // hot specular, softbox-shaped
+      float s2 = (1.0 - smoothstep(0.0, mix(0.08, 0.2, vSoft), length(vUv - vec2(0.42, -0.5)))) * 0.35;
+      float spec = (s1 * s1 + s2) * (1.0 - 0.7 * vSoft);
+      if (vKind > 2.5 && vKind < 3.5) {                               // condensation drop on the outside: lens, bright base
+        rim *= 0.6; cres = 0.0; lens = (1.0 - smoothstep(0.2, 0.75, length(vUv - vec2(0.0, -0.45)))) * 0.35 * disc;
+      }
+      light = uRim * (rim * 1.35 + lens) + vec3(1.0) * spec * 2.0;
+      dark = cres * 0.32 + disc * 0.06;
+    }
+    light *= vAmt; dark *= vAmt;
+    gl_FragColor = vec4(light, clamp(dark, 0.0, 0.9));              // premultiplied: result = light + scene * (1 - dark)
+    #include <colorspace_fragment>
+  }`;
+const bubMatIn = new THREE.ShaderMaterial({ uniforms: bubU, vertexShader: bubVS, fragmentShader: bubFS, transparent: true, depthWrite: false, depthTest: false,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+const bubMatOut = bubMatIn.clone(); bubMatOut.uniforms = bubU; bubMatOut.depthTest = true;   // condensation: only on the near side
+
+/* =====================================================================
+   [KIT] MODEL: the Blender bottle (assets/bottle.glb, Draco). Real glass = a thick transparent shell (reflections + Fresnel
+   density, two surfaces = the double edge of thick glass). Real water = its own refracting volume (IOR 1.333, absorption
+   tint), a silver underside from total internal reflection, and a lit meniscus line. Cap and label recolour from tokens.
+   ===================================================================== */
+let model = null, capGLB = null;
+const loadGLB = () => { const bin = Uint8Array.from(atob(window.KIT_ASSETS[CONFIG.model]), c => c.charCodeAt(0)).buffer;
+  const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/draco/gltf/');
+  return new Promise((res, rej) => new GLTFLoader().setDRACOLoader(draco).parse(bin, '', res, rej)); };
+const glbPromise = CONFIG.model && window.KIT_ASSETS?.[CONFIG.model] ? loadGLB().catch(e => { console.warn('Model failed to load.', e); return null; }) : Promise.resolve(null);
+if (!PLATES) model = await glbPromise;   // live model mode needs it before the first frame; plates mode only takes its cap, later
+const glassShell = new THREE.MeshPhysicalMaterial({ color: 0x000000, metalness: 0, roughness: 0.035, envMapIntensity: 1.8, specularIntensity: 1,
+  transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+glassShell.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, edgeU, { uGT: { value: C('--tint') } });
+  sh.fragmentShader = 'uniform vec3 uEdgeColor, uGT; uniform float uEdgeAmt, uEdgePow;\n' + sh.fragmentShader.replace('#include <opaque_fragment>',
+    `float ndv = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), fr = pow(1.0 - ndv, 3.0);
+     vec3 rim = mix(uGT * 0.6, uEdgeColor, 0.5) * fr * 0.38;             // thick glass edge: brighter and slightly green
+     gl_FragColor = vec4(outgoingLight + rim, 0.02 + 0.42 * fr);`);      // premultiplied: reflections add, edges absorb
+};
+function waterMaterial(tint) {
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0, transmission: 1, opacity: 1, transparent: false,
+    ior: 1.333, thickness: 0.95, attenuationColor: tint, attenuationDistance: 2.0, envMapIntensity: 1.1, specularIntensity: 0.7, side: THREE.FrontSide });
+  const eu = { uEdgeColor: edgeU.uEdgeColor, uEdgeAmt: { value: 0.22 }, uEdgePow: { value: 2.2 } };
+  m.onBeforeCompile = sh => { Object.assign(sh.uniforms, eu);
+    sh.fragmentShader = 'uniform vec3 uEdgeColor; uniform float uEdgeAmt, uEdgePow;\n' + sh.fragmentShader.replace('#include <opaque_fragment>',
+      `float ndv = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+       outgoingLight = mix(outgoingLight, uEdgeColor, uEdgeAmt * pow(1.0 - ndv, uEdgePow)); // water meets glass: a bright edge
+       #include <opaque_fragment>`); };
+  return m;
+}
+/* =====================================================================
+   [KIT] PLATES (hybrid hero): the bottle you see is a Cycles render (real glass, real water, condensation) turning with
+   the scroll; bubbles, benefit bubbles, the cap, the print and the page stay live. Cards face the camera in 3D, so the
+   shot rig, parallax and occlusion keep working. Neutral studio in the render -> recoloured live to --glow; water tint
+   and cap colour live from mattes; the brand name is printed live on the turning glass (cylindrical projection).
+   ===================================================================== */
+const plateSet = PLATES ? await (async () => {
+  const load = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+  const tex = (im, mip = true) => { const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = mip;
+    t.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t; };
+  try {
+    const [f0, matte, cap] = await Promise.all([load(PLATES.frame0), load(PLATES.matte), load(PLATES.cap.src)]);
+    const set = { imgs: [f0], tA: tex(f0), tB: tex(f0), tMatte: tex(matte, false), tCap: tex(cap), tMacro: null, tNeck: null, a: 0, b: 0 };
+    window.KIT_PLATES_ADD = (i, src) => load(src).then(im => { set.imgs[i] = im; });
+    window.KIT_PLATES_CLOSE = (m, n) => { load(m).then(im => { set.tMacro = tex(im); }); load(n).then(im => { set.tNeck = tex(im); }); };
+    const base = (document.querySelector('script[src$="plates.js"]')?.src || '').replace(/plates\.js.*$/, '');
+    const queue = [...PLATES.chunks, PLATES.close];                               // lazy: one script after another, after first paint
+    const next = () => { const f = queue.shift(); if (!f) return; const sc = document.createElement('script'); sc.src = base + f; sc.onload = sc.onerror = next; document.head.appendChild(sc); };
+    setTimeout(next, STILL_SHOT !== null ? 0 : 400);
+    return set;
+  } catch (e) { console.warn('Plates failed to load; using the live model.', e); return null; }
+})() : null;
+const plateCards = [];
+const lin = n => C(n);                                                           // tokens come back linear
+const glowRatio = new THREE.Vector3(...lin('--glow').toArray()).divideScalar(PLATES?.grey || 0.157);
+const plateVS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+function plateMaterial(kind, tintRatio) {
+  const u = { tA: { value: plateSet.tA }, tB: { value: plateSet.tB }, uMix: { value: 0 }, tMatte: { value: plateSet.tMatte }, uGlow: { value: glowRatio },
+    uTint: { value: tintRatio }, uOpacity: { value: 1 }, tImg: { value: null }, uAccent: { value: C('--accent') } };
+  const fs = kind === 'cap' ? `uniform sampler2D tImg; uniform vec3 uAccent; uniform float uOpacity; varying vec2 vUv;
+      void main(){ vec4 c = texture2D(tImg, vUv); float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+        vec3 col = mix(uAccent * l * 2.4, c.rgb, smoothstep(0.45, 0.95, l) * 0.6);   // anodised in the brand accent, highlights stay metal
+        gl_FragColor = vec4(col * c.a * uOpacity, c.a * uOpacity);
+        #include <colorspace_fragment>
+      }`
+    : `uniform sampler2D tA, tB, tMatte, tImg; uniform float uMix, uOpacity; uniform vec3 uGlow, uTint; varying vec2 vUv;
+      void main(){
+        vec4 a = ${kind === 'close' ? 'texture2D(tImg, vUv)' : 'texture2D(tA, vUv)'}, b = ${kind === 'close' ? 'a' : 'texture2D(tB, vUv)'};
+        vec4 c = vec4(mix(a.rgb * a.a, b.rgb * b.a, uMix), mix(a.a, b.a, uMix));        // premultiplied crossfade
+        vec3 col = c.a > 0.0 ? c.rgb / c.a : vec3(0.0);
+        float l = dot(col, vec3(0.2126, 0.7152, 0.0722)), hl = smoothstep(0.18, 0.7, l);
+        col *= mix(uGlow * ${(CONFIG.plateExposure ?? 0.85).toFixed(3)}, vec3(1.0), hl);                 // neutral studio -> brand glow, highlights stay white
+        vec4 mt = texture2D(tMatte, vUv); float liq = ${kind === 'close' ? '1.0' : 'max(mt.r, mt.b)'};
+        col *= mix(vec3(1.0), uTint, liq * (1.0 - hl));                                // water tint (variants)
+        gl_FragColor = vec4(col * c.a * uOpacity, c.a * uOpacity);
+        #include <colorspace_fragment>
+      }`;
+  return new THREE.ShaderMaterial({ uniforms: u, vertexShader: plateVS, fragmentShader: fs, transparent: true, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+}
+function printMaterial() {                                                       // the brand name, printed on the turning glass
+  const lb = PLATES.label;
+  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: { tLabel: { value: plateLabelTex }, uYaw: { value: 0 }, uFace: { value: CONFIG.shots[CONFIG.print.shot].yaw }, uRect: { value: new THREE.Vector4(...PLATES.turn.rect) }, uBand: { value: new THREE.Vector3(lb.z0, lb.z1, lb.r) }, uOpacity: { value: 1 } },
+    vertexShader: plateVS,
+    fragmentShader: `uniform sampler2D tLabel; uniform float uYaw, uOpacity, uFace; uniform vec4 uRect; uniform vec3 uBand; varying vec2 vUv;
+      void main(){
+        float x = mix(uRect.x, uRect.y, vUv.x), z = mix(uRect.z, uRect.w, vUv.y);
+        if (z < uBand.x || z > uBand.y || abs(x) > uBand.z) discard;
+        float th = asin(clamp(x / uBand.z, -1.0, 1.0)), ct = cos(th);
+        float u = fract((th - uYaw + uFace) / 6.2831853 + 0.5), v = (z - uBand.x) / (uBand.y - uBand.x);
+        float ink = texture2D(tLabel, vec2(u, v)).a * smoothstep(0.02, 0.35, ct);
+        float a = ink * (0.78 + 0.22 * ct) * uOpacity;
+        gl_FragColor = vec4(vec3(0.96, 0.98, 0.98) * a, a);
+        #include <colorspace_fragment>
+      }` });
+}
+function makeCard(mat, rect, order) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); m.scale.set(rect[1] - rect[0], rect[3] - rect[2], 1);
+  m.userData.rect = rect; m.renderOrder = order; m.frustumCulled = false; scene.add(m); return m;
+}
+function makePlateVessel(g, tint, withLight) {
+  const lid = new THREE.Group(); lid.position.y = L.y; g.add(lid);
+  for (const [geo, bm] of [[bubGeoIn, bubMatIn]]) { const m = new THREE.Mesh(geo, bm); m.frustumCulled = false; m.renderOrder = 5; g.add(m); }
+  const tintRatio = new THREE.Vector3(...tint.toArray()).divide(new THREE.Vector3(...C('--tint').toArray()));
+  if (CONFIG.liquid) tintRatio.multiply(new THREE.Vector3(...new THREE.Color(CONFIG.liquid).toArray()));   // a coloured drink: every bottle's liquid takes this colour
+  const cards = { turn: makeCard(plateMaterial('turn', tintRatio), PLATES.turn.rect, 3), print: labelTex ? makeCard(printMaterial(), PLATES.turn.rect, 20) : null,
+    cap: makeCard(plateMaterial('cap', tintRatio), PLATES.cap.rect, 21), macro: null, neck: null };
+  cards.cap.material.uniforms.tImg.value = plateSet.tCap;   // the cap plate shows until the live 3D cap (which really twists) is ready
+  if (withLight) { cards.macro = makeCard(plateMaterial('close', tintRatio), PLATES.macro.rect, 4); cards.neck = makeCard(plateMaterial('close', tintRatio), PLATES.neck.rect, 4);
+    const pl = new THREE.PointLight(C('--accent'), 3 * L.glow, 2.4, 1.5); pl.position.y = L.y + L.height * 0.5; g.add(pl); }
+  const v = { g, mat: null, lid, cards }; plateCards.push(v); return v;
+}
+const camXZ = new THREE.Vector3(), gw = new THREE.Vector3(), wrapPi = a => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
+function updatePlates(sf) {
+  if (!plateSet) return;
+  const N = PLATES.n, yaw = hero.rotation.y;
+  let f = ((yaw / (Math.PI * 2)) % 1 + 1) % 1 * N; if (reduced) f = Math.round(f);
+  let a = Math.floor(f) % N, b = (a + 1) % N, mix = f - Math.floor(f);
+  const have = i => !!plateSet.imgs[i], near = i => { for (let d = 0; d < N; d++) { if (have((i + d) % N)) return (i + d) % N; if (have((i - d + N) % N)) return (i - d + N) % N; } return 0; };
+  if (!have(a)) a = near(a); if (!have(b)) { b = a; mix = 0; }
+  if (plateSet.a !== a) { plateSet.tA.image = plateSet.imgs[a]; plateSet.tA.needsUpdate = true; plateSet.a = a; }
+  if (plateSet.b !== b) { plateSet.tB.image = plateSet.imgs[b]; plateSet.tB.needsUpdate = true; plateSet.b = b; }
+  bubU.tMatte.value = plateSet.tMatte; bubU.uUseMatte.value = 1; bubU.uPlate.value.set(...PLATES.turn.rect);
+  const wMacro = 1 - smoother(THREE.MathUtils.clamp((Math.abs(sf - 1) - 0.06) / 0.14, 0, 1));   // close-up passes only while their shot holds still
+  const lineup = smoother(THREE.MathUtils.clamp((sf - 3.2) / 0.8, 0, 1));
+  const wNeck = 1 - smoother(THREE.MathUtils.clamp((Math.abs(sf - ACT_SHOT) - 0.06) / 0.14, 0, 1));
+  plateCards.forEach(v => {
+    v.g.getWorldPosition(gw); const ry = Math.atan2(camera.position.x - gw.x, camera.position.z - gw.z);
+    const place = (card, dy = 0, rz = 0) => { const r = card.userData.rect; card.position.set(gw.x, gw.y + (r[2] + r[3]) / 2 + dy, gw.z); card.rotation.set(0, ry, rz); card.visible = v.g.visible; };
+    v.cards.turn.material.uniforms.uMix.value = mix; place(v.cards.turn);
+    if (v.cards.print) { const pu = v.cards.print.material.uniforms;
+      v.printOff = wrapPi(v.g.rotation.y - pu.uFace.value) * (1 - lineup);          // line-up: every bottle's name slides round to face the camera
+      pu.uYaw.value = pu.uFace.value + v.printOff; pu.uOpacity.value = 1 - wMacro;  // macro shot: no print (a stray word edge reads as a flaw)
+      place(v.cards.print); if (pu.uOpacity.value < 0.01) v.cards.print.visible = false; }
+    if (v.liveCap) v.cards.cap.visible = false; else place(v.cards.cap, v.lid.position.y - L.y, v.lid.rotation.z);
+    if (v.cards.macro) { const m = v.cards.macro.material.uniforms; m.tImg.value = plateSet.tMacro; m.uOpacity.value = plateSet.tMacro ? wMacro : 0; place(v.cards.macro); v.cards.macro.visible = m.uOpacity.value > 0.01; }
+    if (v.cards.neck) { const m = v.cards.neck.material.uniforms; m.tImg.value = plateSet.tNeck; m.uOpacity.value = plateSet.tNeck ? wNeck : 0; place(v.cards.neck); v.cards.neck.visible = m.uOpacity.value > 0.01; }
+  });
+}
+const P = CONFIG.print, L = CONFIG.lid;
+const printTex = CONFIG.name ? textTexture(CONFIG.name, 2048, 512, '#ffffff', 470, 40) : null;
+const PRINT_MAX = 640, printFit = { nameW: 0, linePx: 44, lineW: 0 };               // px on the 2048-wide label = the arc that faces the camera
+function labelTexture(copies = [0.25, 0.75]) {                                    // screen print for the model's label band: name + a small line, twice round
+  const c = document.createElement('canvas'); c.width = 2048; c.height = 512; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const u of copies) {
+    g.font = `${CONFIG.displayWeight} 300px "${CONFIG.displayFamily}", sans-serif`; let fp = 300;
+    while (g.measureText(CONFIG.name).width > 580 && fp > 40) { fp *= 0.94; g.font = `${CONFIG.displayWeight} ${fp}px "${CONFIG.displayFamily}", sans-serif`; }
+    g.fillText(CONFIG.name, u * 2048, 210); printFit.nameW = g.measureText(CONFIG.name).width;
+    // the small line must stay on the front of the glass too: shrink it to fit; ?check flags it if it ends up too small to read
+    const line = CONFIG.printLine || '', bodyFont = getComputedStyle(document.body).fontFamily; let lp = 44, lw = 0;
+    for (;;) { g.font = `500 ${lp}px ${bodyFont}`; if ('letterSpacing' in g) g.letterSpacing = (lp * 0.23).toFixed(1) + 'px';
+      lw = g.measureText(line).width; if (lw <= PRINT_MAX || lp <= 24) break; lp *= 0.94; }
+    printFit.linePx = lp; printFit.lineW = lw;
+    g.fillText(line, u * 2048, 410); if ('letterSpacing' in g) g.letterSpacing = '0px';
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.flipY = true;
+  return t;
+}
+const labelTex = (model || PLATES) && CONFIG.name ? labelTexture() : null;
+const plateLabelTex = PLATES && CONFIG.name ? labelTexture([0.5]) : null;   // plates: the name once, centred on the front
+const lidMat = (model || PLATES) ? new THREE.MeshStandardMaterial({ color: C('--accent').multiplyScalar(0.8), emissive: C('--accent'), emissiveIntensity: 0.03, metalness: 1, roughness: 0.27, envMapIntensity: 2.2 }) // anodised aluminium
+  : new THREE.MeshStandardMaterial({ color: C('--accent'), emissive: C('--accent'), emissiveIntensity: 0.25, metalness: 0.2, roughness: 0.35 });
+function makeVessel(tint, withLight) {
+  const g = new THREE.Group();
+  if (plateSet) return makePlateVessel(g, tint, withLight);
+  if (model) return makeModelVessel(g, tint, withLight);
+  const mat = glassMaterial(tint);
+  g.add(new THREE.Mesh(latheGeo, mat));
+  if (CONFIG.liquidY != null) {
+    const r = radiusAt(CONFIG.liquidY) - 0.006, m = surfMat.clone(); m.uniforms = Object.assign({}, surfU, { uR: { value: r } });
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 48), m);
+    disc.rotation.x = -Math.PI / 2; disc.position.y = CONFIG.liquidY; g.add(disc);
+  }
+  if (printTex && !model) {
+    const arc = THREE.MathUtils.degToRad(P.arcDeg), yaw = CONFIG.shots[P.shot].yaw, pr = radiusAt(P.y) + 0.003;
+    const print = new THREE.Mesh(new THREE.CylinderGeometry(pr, pr, P.height, 64, 1, true, -yaw - arc / 2, arc),
+      new THREE.MeshStandardMaterial({ map: printTex, color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.6, alphaTest: 0.5, transparent: true }));
+    print.position.y = P.y; g.add(print); // transparent: stays out of the transmission buffer (no refracted ghost of itself)
+  }
+  const lid = new THREE.Group(); lid.position.y = L.y;
+  const lm = new THREE.Mesh(new THREE.CylinderGeometry(L.radius, L.radius, L.height, 48), lidMat); lm.position.y = L.height / 2; lid.add(lm);
+  g.add(lid);
+  for (const [geo, mat] of [[bubGeoIn, bubMatIn], [bubGeoOut, bubMatOut]]) { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = 5; g.add(m); }
+  if (withLight) { const pl = new THREE.PointLight(C('--accent'), 3 * L.glow, 2.4, 1.5); pl.position.y = L.y + L.height * 0.5; g.add(pl); }
+  return { g, mat, lid };
+}
+function makeModelVessel(g, tint, withLight) {
+  const src = model.scene.clone(true), mat = waterMaterial(tint), lid = new THREE.Group(); lid.position.y = L.y;
+  const parts = {}; src.traverse(o => { if (o.isMesh) parts[o.name] = o; });
+  const glassMesh = parts.glass, liquidMesh = parts.liquid, capMesh = parts.cap, labelMesh = parts.label;
+  if (liquidMesh) { liquidMesh.material = mat; g.add(liquidMesh); }
+  if (glassMesh) { glassMesh.material = glassShell; glassMesh.renderOrder = 4; g.add(glassMesh); }
+  if (capMesh) { capMesh.material = lidMat; capMesh.position.y -= L.y; lid.add(capMesh); }
+  if (labelMesh && labelTex) { labelMesh.material = new THREE.MeshStandardMaterial({ map: labelTex, color: 0xffffff, emissive: 0xffffff, emissiveMap: labelTex,
+    emissiveIntensity: 0.3, roughness: 0.5, alphaTest: 0.5, transparent: true }); labelMesh.renderOrder = 20;   // the print sits on the outside: over the bubbles
+    labelMesh.rotation.y = CONFIG.print.rot ?? 0; g.add(labelMesh); }
+  g.add(lid);
+  if (CONFIG.liquidY != null) {
+    const r = Math.max(0.05, radiusAt(CONFIG.liquidY) - CONFIG.wall - 0.004);
+    const m2 = surfMat.clone(); m2.uniforms = Object.assign({}, surfU, { uR: { value: r } }); m2.side = THREE.BackSide;   // silver only from below
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 64), m2); disc.rotation.x = -Math.PI / 2; disc.position.y = CONFIG.liquidY - 0.002; g.add(disc);
+    const men = new THREE.Mesh(new THREE.TorusGeometry(r + 0.001, 0.0035, 8, 96), new THREE.MeshBasicMaterial({ color: C('--edge'), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    men.rotation.x = Math.PI / 2; men.position.y = CONFIG.liquidY + 0.012; g.add(men);                                // the lit meniscus line
+  }
+  for (const [geo, bm] of [[bubGeoIn, bubMatIn], [bubGeoOut, bubMatOut]]) { const m = new THREE.Mesh(geo, bm); m.frustumCulled = false; m.renderOrder = 5; g.add(m); }
+  if (withLight) { const pl = new THREE.PointLight(C('--accent'), 3 * L.glow, 2.4, 1.5); pl.position.y = L.y + L.height * 0.5; g.add(pl); }
+  return { g, mat, lid };
+}
+const heroV = makeVessel(C('--tint'), true);
+if (PLATES) glbPromise.then(gltf => {                                   // plates: swap the cap plate for the model's live 3D cap
+  gltf?.scene.traverse(o => { if (o.isMesh && o.name === 'cap') capGLB = o; }); if (!capGLB) return;
+  plateCards.forEach(v => { const cm = capGLB.clone(); cm.material = lidMat; cm.position.y -= L.y; cm.renderOrder = 21; v.lid.add(cm); v.liveCap = true; });
+});
+const hero = heroV.g, lid = heroV.lid;
+scene.add(hero);
+
+/* variants for the last shot: they rise in from under the floor, one per extra .row */
+const rowsEls = [...document.querySelectorAll('.row')];
+const variants = rowsEls.slice(1, 3).map((r, i) => { const v = makeVessel(new THREE.Color(r.dataset.tint), false); v.side = i === 0 ? -1 : 1; v.g.visible = false; scene.add(v.g); return v; });
+
+/* bokeh: soft out-of-focus bubbles in front of the lens (transparent, additive, never refracted) */
+const BK = CONFIG.bokeh, bkPos = new Float32Array(BK.count * 3), bkSeed = new Float32Array(BK.count);
+for (let i = 0; i < BK.count; i++) { bkPos.set([(rand() - 0.5) * 6, rand() * 4.5, 1.0 + rand() * 3.0], i * 3); bkSeed[i] = rand(); }
+const bkGeo = new THREE.BufferGeometry(); bkGeo.setAttribute('position', new THREE.BufferAttribute(bkPos, 3)); bkGeo.setAttribute('aSeed', new THREE.BufferAttribute(bkSeed, 1));
+const bkU = { uClock: { value: 20 }, uSize: { value: BK.size }, uPx: { value: 1 }, uCol: { value: C('--edge') }, uAmt: { value: 1 } };
+const bokeh = new THREE.Points(bkGeo, new THREE.ShaderMaterial({
+  uniforms: bkU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `uniform float uClock, uSize, uPx; attribute float aSeed; varying float vA;
+    void main(){ vec3 p = position; p.y = mod(p.y + uClock*0.05*(0.5+aSeed), 4.5) - 0.2; p.x += sin(uClock*0.2+aSeed*9.)*0.05;
+      vec4 mv = modelViewMatrix*vec4(p,1.); gl_Position = projectionMatrix*mv;
+      float d = -mv.z; gl_PointSize = clamp(uSize*uPx*(0.4+aSeed)/max(d,0.3), 2., 380.); vA = smoothstep(0.4, 1.6, d) * (1.0 - smoothstep(9.0, 14.0, d)); }`,
+  fragmentShader: `uniform vec3 uCol; uniform float uAmt; varying float vA;
+    void main(){ float r = length(gl_PointCoord-0.5)*2.; if (r>1.) discard;
+      float a = (1.0 - smoothstep(0.55, 1.0, r)) * (0.10 + 0.05 * smoothstep(0.6, 0.95, r)) * vA * uAmt; // soft defocus disc, not a ring (rings read as bubbles in air)
+      gl_FragColor = vec4(uCol*a*0.5, 1.); }`,
+}));
+bokeh.frustumCulled = false; scene.add(bokeh);
+
+/* =====================================================================
+   [KIT] FEATURE BUBBLES: big true-3D bubbles floating in front of / around the hero. Tap or Enter = it pops in 3D
+   (tears, throws droplets with depth, a shock ring, a short pop) and one product feature card springs out of the burst.
+   It grows back after a few seconds. One bubble per CONFIG.features entry (4-6). Homes per orientation keep them off text.
+   Look: organic wobble (2 noise octaves on a dense icosphere, normals rebuilt from the displacement), breathing,
+   squash/stretch with velocity, Fresnel rim, subtle cold thin-film sheen, softbox-shaped highlight, the studio seen
+   upside down inside (sampled from the backdrop function, not a second transmission pass).
+   ===================================================================== */
+const FEAT = (CONFIG.features || []).slice(0, 6);
+const FH = CONFIG.featureHomes;
+const fbGeo = new THREE.IcosahedronGeometry(1, 14);  // ~4.5k triangles each: smooth enough for the wobble, cheap enough for 60 fps
+const fbNoise = `
+  float fh(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+  float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+    return mix(mix(mix(fh(i), fh(i+vec3(1,0,0)), f.x), mix(fh(i+vec3(0,1,0)), fh(i+vec3(1,1,0)), f.x), f.y),
+               mix(mix(fh(i+vec3(0,0,1)), fh(i+vec3(1,0,1)), f.x), mix(fh(i+vec3(0,1,1)), fh(i+vec3(1,1,1)), f.x), f.y), f.z); }`;
+const fbVS = `
+  uniform float uT, uR, uGrow, uBreath, uSeed, uWob; uniform vec3 uVel;
+  varying vec3 vN, vV, vP; varying float vD; varying vec2 vScr;
+  ${fbNoise}
+  float disp(vec3 n){ return (vn(n*1.5 + vec3(uT*0.32, uSeed, -uT*0.21)) - 0.5) * 0.20 * uWob
+                           + (vn(n*3.4 + vec3(-uT*0.47, uT*0.29, uSeed*2.0)) - 0.5) * 0.07 * uWob; }   // low + second harmonic
+  vec3 shape(vec3 n){
+    vec3 p = n * (1.0 + disp(n));
+    float s = length(uVel);
+    if (s > 1e-4) { vec3 d = uVel / s; float st = clamp(s * 0.35, 0.0, 0.22);
+      float along = dot(p, d); p = p + d * along * st - (p - d * along) * st * 0.45; }                       // squash & stretch
+    return p * uR * (1.0 + uBreath) * uGrow;
+  }
+  void main(){
+    vec3 n = normalize(position);
+    vec3 t = normalize(cross(n, abs(n.y) < 0.95 ? vec3(0.,1.,0.) : vec3(1.,0.,0.))), b = cross(n, t);
+    vec3 p0 = shape(n), p1 = shape(normalize(n + t*0.03)), p2 = shape(normalize(n + b*0.03));
+    vec3 nn = normalize(cross(p1 - p0, p2 - p0)); if (dot(nn, n) < 0.0) nn = -nn;                      // normal from the wobble
+    vec4 wp = modelMatrix * vec4(p0, 1.0); vP = wp.xyz; vD = disp(n);
+    vN = normalize(mat3(modelMatrix) * nn); vV = normalize(cameraPosition - wp.xyz);
+    gl_Position = projectionMatrix * viewMatrix * wp; vScr = gl_Position.xy / gl_Position.w;
+  }`;
+const fbFS = `
+  uniform vec3 uTop,uBottom,uGlow,uEdge,uIriA,uIriB; uniform vec2 uPoolC; uniform float uPoolR,uPoolAmt;
+  uniform float uT, uHover, uTear, uSeed, uAlpha;
+  varying vec3 vN, vV, vP; varying float vD; varying vec2 vScr;
+  ${gradGLSL}
+  void main(){
+    if (uTear > 0.0) { float h = fract(sin(dot(floor(vP*55.0), vec3(12.9898,78.233,37.719)))*43758.5453); if (h < uTear) discard; } // the film tears
+    vec3 N = normalize(vN), V = normalize(vV);
+    float ndv = clamp(dot(N, V), 0.0, 1.0), fr = pow(1.0 - ndv, 4.2);                     // crystal: a thin, sharp rim
+    float film = 0.5 + 0.5*sin(ndv*8.0 + vD*38.0 + uT*0.5 + uSeed);                       // thin film, kept cold and subtle
+    vec3 rimC = mix(uEdge, mix(uIriA, uIriB, film), 0.25);
+    vec3 R = reflect(-V, N);
+    vec3 kd = normalize(vec3(-0.75, 0.05, 0.65)), kr = normalize(cross(vec3(0.,1.,0.), kd));
+    float box = step(0.0, dot(R, kd)) * (1.0 - smoothstep(0.045, 0.055, abs(dot(R, kr)))) * (1.0 - smoothstep(0.30, 0.34, abs(R.y - 0.12)));   // hard-edged softbox
+    vec3 sd = normalize(vec3(-0.45, 0.6, 0.66)); float dot1 = smoothstep(0.9975, 0.999, dot(R, sd));                       // a tiny specular dot
+    vec3 sd2 = normalize(vec3(0.55, -0.5, 0.67)); float dot2 = smoothstep(0.998, 0.9992, dot(R, sd2)) * 0.6;
+    vec3 kd2 = normalize(vec3(0.7, 0.0, -0.7)), kr2 = normalize(cross(vec3(0.,1.,0.), kd2));
+    float box2 = step(0.0, dot(R, kd2)) * (1.0 - smoothstep(0.025, 0.05, abs(dot(R, kr2)))) * (1.0 - smoothstep(0.3, 0.5, abs(R.y))) * 0.6;
+    vec2 scr = vScr;
+    vec3 inv = studio(scr - N.xy * vec2(0.25, -0.35), vP.xy - N.xy * 2.0);               // the studio, upside down and squeezed
+    float inside = 1.0 - fr;
+    float band = smoothstep(0.55, 0.75, 1.0 - ndv) * (1.0 - smoothstep(0.80, 0.93, 1.0 - ndv)); // dark refraction band inside the rim
+    float lip = smoothstep(0.90, 0.96, 1.0 - ndv) * (1.0 - smoothstep(0.985, 1.0, 1.0 - ndv));  // the bright glass lip
+    vec3 light = rimC * (fr * 1.1 + lip * 0.9) * (1.0 + 0.6*uHover) + vec3(1.0) * (box * 2.4 + box2 + dot1 * 3.0 + dot2 * 2.0) + inv * inside * 0.35;
+    float dark = inside * 0.42 + band * 0.55;
+    gl_FragColor = vec4(light * uAlpha, clamp(dark * uAlpha, 0.0, 0.95));
+    #include <colorspace_fragment>
+  }`;
+/* [KIT] benefit icons: data-icon on each feature -> a small 3D object that springs out of the burst next to the card.
+   peak (source), crystal (minerals), zero (0 sugar / 0 kcal), drop (hydration), glass (recyclable glass), leaf, spark */
+const iconMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.05, roughness: 0.12, clearcoat: 1, envMapIntensity: 1.8, flatShading: true });
+const iconAccent = new THREE.MeshStandardMaterial({ color: C('--accent'), metalness: 0.8, roughness: 0.3, envMapIntensity: 1.5 });
+const iconSnow = new THREE.MeshStandardMaterial({ color: 0xf2f8fa, roughness: 0.6, flatShading: true });
+function makeIcon(kind) {
+  const g = new THREE.Group(), tint = C('--tint'), m = iconMat.clone(); m.color.copy(tint).lerp(new THREE.Color(0xffffff), 0.35);
+  if (kind === 'peak') {
+    [[0, 1.0, 0.55], [-0.42, 0.72, 0.42], [0.38, 0.62, 0.38]].forEach(([x, h, r]) => {
+      const c = new THREE.Mesh(new THREE.ConeGeometry(r, h, 5, 1), m); c.position.set(x, h / 2 - 0.45, 0); c.rotation.y = x * 3; g.add(c);
+      const sn = new THREE.Mesh(new THREE.ConeGeometry(r * 0.34, h * 0.34, 5, 1), iconSnow); sn.position.set(x, h - 0.45 - h * 0.17 + 0.01, 0); sn.rotation.y = x * 3; g.add(sn); });
+  } else if (kind === 'crystal') {
+    for (let i = 0; i < 5; i++) { const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.22 + 0.06 * (i % 3), 0), m); c.scale.y = 2.4;
+      c.position.set((i - 2) * 0.16, -0.1 + (i % 2) * 0.05, (i % 2) * 0.1); c.rotation.z = (i - 2) * 0.32; g.add(c); }
+  } else if (kind === 'zero') {
+    const t = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.13, 24, 64), iconAccent); t.scale.set(0.78, 1, 1); g.add(t);
+  } else if (kind === 'drop') {
+    const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24, a = t * Math.PI; pts.push(new THREE.Vector2(Math.sin(a) * 0.42 * Math.pow(Math.sin(a * 0.5), 0.6), -Math.cos(a) * 0.55 + 0.1)); }
+    g.add(new THREE.Mesh(new THREE.LatheGeometry(pts, 48), new THREE.MeshPhysicalMaterial({ color: tint, metalness: 0, roughness: 0.05, clearcoat: 1, envMapIntensity: 2 })));
+    g.rotation.z = Math.PI;
+  } else if (kind === 'glass') {
+    for (let i = 0; i < 3; i++) { const a = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.07, 12, 40, Math.PI * 0.52), m); a.rotation.z = i * Math.PI * 2 / 3; g.add(a);
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.2, 3), m); const ang = i * Math.PI * 2 / 3 + Math.PI * 0.52; head.position.set(Math.cos(ang) * 0.42, Math.sin(ang) * 0.42, 0); head.rotation.z = ang; g.add(head); }
+  } else if (kind === 'leaf') {
+    const sh = new THREE.Shape(); sh.moveTo(0, -0.5); sh.quadraticCurveTo(0.45, 0, 0, 0.5); sh.quadraticCurveTo(-0.45, 0, 0, -0.5);
+    g.add(new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }), m));
+  } else if (kind === 'spark') {
+    g.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 0), m));
+  }
+  g.visible = false; scene.add(g); return g;
+}
+const fbs = FEAT.map((f, i) => {
+  const u = { uT: { value: i * 7.3 }, uR: { value: 0.3 }, uGrow: { value: 1 }, uBreath: { value: 0 }, uSeed: { value: i * 3.17 + 1 }, uWob: { value: reduced ? 0.15 : 0.28 },
+    uVel: { value: new THREE.Vector3() }, uHover: { value: 0 }, uTear: { value: 0 }, uAlpha: { value: 1 },
+    uEdge: { value: C('--edge') }, uIriA: { value: new THREE.Color('#DDEFF5') }, uIriB: { value: new THREE.Color('#E6E2F5') } };
+  ['uTop', 'uBottom', 'uGlow', 'uPoolC', 'uPoolR', 'uPoolAmt'].forEach(n => { u[n] = backU[n]; });
+  const m = new THREE.Mesh(fbGeo, new THREE.ShaderMaterial({ uniforms: u, vertexShader: fbVS, fragmentShader: fbFS, transparent: true, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
+  m.renderOrder = 8; m.frustumCulled = false; scene.add(m);
+  return { m, u, f, i, icon: f.icon && f.icon !== 'none' ? makeIcon(f.icon) : null, pos: new THREE.Vector3(), prev: new THREE.Vector3(), home: new THREE.Vector3(), r: 0.3, state: 'idle', t: 0, hover: 0, hoverWant: 0, screen: { x: 0, y: 0, r: 0 } };
+});
+
+/* droplets thrown by a pop: one Points draw for all bubbles; depth-of-field by distance */
+const DROPS = 64, dIdx = new Float32Array(fbs.length * DROPS), dDir = new Float32Array(fbs.length * DROPS * 3), dSp = new Float32Array(fbs.length * DROPS);
+let dr = 5; const drand = () => (dr = (dr * 16807) % 2147483647) / 2147483647;
+for (let b = 0; b < fbs.length; b++) for (let j = 0; j < DROPS; j++) {
+  const k = b * DROPS + j, a = drand() * Math.PI * 2, zz = drand() * 2 - 1, s = Math.sqrt(1 - zz * zz);
+  dIdx[k] = b; dDir.set([Math.cos(a) * s, Math.sin(a) * s, zz * 0.7 + (j % 5 === 0 ? 0.9 : 0)], k * 3); dSp[k] = 0.6 + drand() * 1.4;
+}
+const dGeo = new THREE.BufferGeometry();
+dGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(fbs.length * DROPS * 3), 3));
+dGeo.setAttribute('aIdx', new THREE.BufferAttribute(dIdx, 1)); dGeo.setAttribute('aDir', new THREE.BufferAttribute(dDir, 3)); dGeo.setAttribute('aSp', new THREE.BufferAttribute(dSp, 1));
+const dU = { uC: { value: fbs.map(() => new THREE.Vector3()) }, uPT: { value: fbs.map(() => -1) }, uRad: { value: fbs.map(() => 0.3) }, uPx: { value: 900 }, uFocus: { value: 8 }, uEdge: { value: C('--edge') } };
+const dropPts = new THREE.Points(dGeo, new THREE.ShaderMaterial({ uniforms: dU, transparent: true, depthWrite: false,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  vertexShader: `uniform vec3 uC[${Math.max(fbs.length, 1)}]; uniform float uPT[${Math.max(fbs.length, 1)}], uRad[${Math.max(fbs.length, 1)}], uPx, uFocus;
+    attribute float aIdx, aSp; attribute vec3 aDir; varying float vSoft, vA;
+    void main(){
+      int i = int(aIdx + 0.5); float t = uPT[i];
+      if (t < 0.0 || t > 1.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+      float go = aSp * (1.0 - exp(-t * 4.0)) / 4.0 * 3.2;                                       // fast out, drag slows them
+      vec3 p = uC[i] + normalize(aDir) * uRad[i] * (1.0 + go * 2.2) + vec3(0.0, -1.1 * t * t, 0.0);
+      vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+      float d = -mv.z; vSoft = clamp(abs(d - uFocus) / (uFocus * 0.25), 0.0, 1.0);
+      float r = uRad[i] * 0.1 * (0.4 + 0.6 * aSp) * (1.0 - t / 1.3);
+      gl_PointSize = max(r * uPx / max(d, 0.1) * 2.0 * (1.0 + vSoft * 1.5), 1.5);
+      vA = (1.0 - smoothstep(0.8, 1.3, t)) / (1.0 + vSoft * 2.0);
+    }`,
+  fragmentShader: `uniform vec3 uEdge; varying float vSoft, vA;
+    void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; q.y = -q.y; float r = length(q); if (r > 1.0) discard;
+      float w = mix(0.12, 0.7, vSoft), disc = 1.0 - smoothstep(1.0 - w, 1.0, r);
+      float rim = smoothstep(0.5, 0.95, r) * disc, spec = 1.0 - smoothstep(0.0, 0.3 + vSoft * 0.4, length(q - vec2(-0.3, 0.35)));
+      vec3 light = uEdge * (rim * 0.9 + disc * 0.15) + vec3(1.0) * spec * 1.2 * (1.0 - vSoft * 0.6);
+      gl_FragColor = vec4(light * vA, disc * 0.25 * vA);
+      #include <colorspace_fragment>
+    }` }));
+dropPts.frustumCulled = false; dropPts.renderOrder = 9; scene.add(dropPts);
+
+/* shock ring: one camera-facing plane per bubble */
+const ringMat = () => new THREE.ShaderMaterial({ uniforms: { uT: { value: -1 }, uEdge: { value: C('--edge') } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform float uT; uniform vec3 uEdge; varying vec2 vUv;
+    void main(){ if (uT < 0.0) discard; float r = length(vUv), R = 0.45 + 0.55 * (1.0 - exp(-uT * 7.0));
+      float ring = exp(-pow((r - R) / (0.018 + 0.03 * uT), 2.0)) * (1.0 - smoothstep(0.15, 0.45, uT));
+      gl_FragColor = vec4(uEdge * ring * 0.6, 1.0);
+      #include <colorspace_fragment>
+    }` });
+fbs.forEach(b => { b.ring = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), ringMat()); b.ring.renderOrder = 9; scene.add(b.ring); });
+
+/* tiny bubbles orbiting each big one */
+const ORB = 7, orbPos = new Float32Array(fbs.length * ORB * 3);
+const orbGeo = new THREE.BufferGeometry(); orbGeo.setAttribute('position', new THREE.BufferAttribute(orbPos, 3));
+const orbU = { uPx: { value: 900 }, uEdge: { value: C('--edge') } };
+const orbPts = new THREE.Points(orbGeo, new THREE.ShaderMaterial({ uniforms: orbU, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  vertexShader: `uniform float uPx; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = max(0.022 * uPx / max(-mv.z, 0.1), 1.5); }`,
+  fragmentShader: `uniform vec3 uEdge; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = length(q); if (r>1.0) discard;
+    float rim = smoothstep(0.55, 0.95, r) * (1.0 - smoothstep(0.95, 1.0, r)); float s = 1.0 - smoothstep(0.0, 0.35, length(q - vec2(-0.3, -0.3)));
+    gl_FragColor = vec4(uEdge * rim * 0.9 + vec3(1.0) * s * 0.9, rim * 0.2);
+    #include <colorspace_fragment>
+  }` }));
+orbPts.frustumCulled = false; orbPts.renderOrder = 9; scene.add(orbPts);
+
+/* DOM: proxy buttons (hit areas, keyboard), feature cards, sound */
+const fbLayer = document.getElementById('fbLayer'), cardEl = document.getElementById('fcard');
+const proxies = fbs.map(b => {
+  const btn = document.createElement('button'); btn.className = 'fb'; btn.type = 'button';
+  btn.setAttribute('aria-label', `${b.f.label}: pop to read`);
+  btn.addEventListener('pointerenter', () => { b.hoverWant = 1; }); btn.addEventListener('pointerleave', () => { b.hoverWant = 0; });
+  btn.addEventListener('focus', () => { b.hoverWant = 1; }); btn.addEventListener('blur', () => { b.hoverWant = 0; });
+  btn.addEventListener('click', () => popFeature(b.i));
+  fbLayer.appendChild(btn); return btn;
+});
+let soundOn = true, actx;
+const soundBtn = document.getElementById('sound');
+if (soundBtn) soundBtn.addEventListener('click', () => { soundOn = !soundOn; soundBtn.setAttribute('aria-pressed', soundOn); soundBtn.textContent = soundOn ? 'Sound on' : 'Sound off'; });
+function popSound(pitch) {                                    // synthesized: a falling blip + a tiny wet click. Only after a tap.
+  if (!soundOn) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(900 * pitch, t); o.frequency.exponentialRampToValueAtTime(240 * pitch, t + 0.08);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.16);
+    const len = Math.floor(actx.sampleRate * 0.012), buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = actx.createBufferSource(), hp = actx.createBiquadFilter(), g2 = actx.createGain();
+    src.buffer = buf; hp.type = 'highpass'; hp.frequency.value = 3000; g2.gain.value = 0.18; src.connect(hp).connect(g2).connect(actx.destination); src.start(t);
+  } catch (e) {}
+}
+let openCard = -1, cardT = 0;
+function showCard(b) {
+  if (openCard >= 0 && fbs[openCard].icon) fbs[openCard].icon.visible = false;
+  openCard = b.i; cardT = 0; if (b.icon) { b.icon.visible = true; b.icon.position.copy(b.pos); b.icon.scale.setScalar(0.001); }
+  cardEl.querySelector('.fc-label').textContent = b.f.label;
+  cardEl.querySelector('.fc-value').textContent = b.f.value;
+  cardEl.querySelector('.fc-line').textContent = b.f.line;
+  cardEl.style.opacity = 0; cardEl.classList.add('on');   // hidden until the loop places it (no stale position over text)
+}
+function hideCard() { if (openCard >= 0 && fbs[openCard].icon) fbs[openCard].icon.visible = false; openCard = -1; cardEl.classList.remove('on'); cardEl.style.setProperty('--s', 0); }
+document.addEventListener('pointerdown', e => { if (openCard >= 0 && !e.target.closest('.fb, .fcard')) hideCard(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') hideCard(); });
+function popFeature(i) {
+  const b = fbs[i]; if (!b || b.state !== 'idle') return;
+  b.state = 'tear'; b.t = 0; b.hoverWant = 0;
+  dU.uC.value[i].copy(b.pos); dU.uRad.value[i] = b.r; dU.uPT.value[i] = 0;
+  b.ring.position.copy(b.pos); b.ring.scale.setScalar(b.r * 3.6); b.ring.material.uniforms.uT.value = 0;
+  popSound(0.85 + i * 0.07); fizz = 1;
+  showCard(b);
+}
+window.__popFeature = popFeature;
+window.__fbs = () => fbs.map(b => ({ x: b.screen.x, y: b.screen.y, r: b.screen.r, state: b.state, label: b.f.label }));
+
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), camRight = new THREE.Vector3(), camUp = new THREE.Vector3();
+function homeOf(b, sf) {                                       // screen home -> a world point at the home's depth, from the un-parallaxed camera
+  const h = (portrait ? FH.p : FH.d)[b.i] || [0.5, 0.5, 1, 0.05];
+  tmpA.set(h[0] * 2 - 1, -(h[1] * 2 - 1), 0.5).unproject(camera).sub(camera.position).normalize();
+  const zPlane = h[2], tHit = (zPlane - camera.position.z) / tmpA.z;
+  b.home.copy(camera.position).addScaledVector(tmpA, tHit);
+  const dist = camera.position.distanceTo(b.home), visH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(CONFIG.fov / 2));
+  b.r = h[3] * visH;
+  b.home.y += smoother(THREE.MathUtils.clamp(sf, 0, 1)) * visH * (1.1 + 0.25 * h[2]);   // scrolling: they rise out, near ones faster
+}
+let fbClock = 0;
+function updateFeatures(dt, sf, frozen) {
+  fbClock += reduced ? 0 : dt;
+  const show = THREE.MathUtils.clamp(1 - (sf - 0.45) / 0.4, 0, 1);
+  camRight.setFromMatrixColumn(camera.matrixWorld, 0); camUp.setFromMatrixColumn(camera.matrixWorld, 1);
+  fbs.forEach((b, i) => {
+    homeOf(b, sf);
+    const bob = reduced ? 0 : 1;
+    const target = tmpB.copy(b.home).addScaledVector(camUp, Math.sin(fbClock * 0.55 + i * 1.9) * b.r * 0.35 * bob).addScaledVector(camRight, Math.sin(fbClock * 0.37 + i * 2.7) * b.r * 0.25 * bob);
+    if (frozen || b.pos.lengthSq() === 0) b.pos.copy(target); else b.pos.lerp(target, 1 - Math.exp(-dt * 2.2));
+    fbs.forEach(o => { if (o === b) return; const d = b.pos.distanceTo(o.pos), min = (b.r + o.r) * 1.15;      // soft mutual avoidance
+      if (d < min && d > 1e-4) b.pos.addScaledVector(tmpA.subVectors(b.pos, o.pos).normalize(), (min - d) * 0.5 * Math.min(1, dt * 6)); });
+    const vel = tmpA.subVectors(b.pos, b.prev).divideScalar(Math.max(dt, 1e-3) * Math.max(b.r, 0.05)); b.prev.copy(b.pos);
+    b.u.uVel.value.lerp(frozen ? vel.set(0, 0.3, 0) : vel.clampLength(0, 1.2), 0.2);
+    b.m.position.copy(b.pos);
+    b.m.renderOrder = plateSet && b.pos.distanceTo(camera.position) > hero.position.distanceTo(camera.position) + 0.15 ? 2 : 8;  // behind the bottle: the plate covers it
+    b.hover += (b.hoverWant - b.hover) * (1 - Math.exp(-dt * 10));
+    b.u.uT.value += reduced ? 0 : dt; b.u.uHover.value = b.hover;
+    b.u.uBreath.value = (reduced ? 0 : Math.sin(fbClock * 1.3 + i) * 0.025) + b.hover * 0.07;
+    // pop timeline: tear (0-0.09 s) -> gone -> grow back from a point (spring) after 3.5 s
+    b.t += dt;
+    let grow = 1, tear = 0;
+    if (b.state === 'tear') { tear = Math.min(b.t / 0.09, 1); grow = 1 + 0.08 * tear; if (b.t > 0.09) { b.state = 'gone'; } }
+    if (b.state === 'gone') { grow = 0; if (b.t > 3.5) { b.state = 'grow'; b.t = 0; } }
+    if (b.state === 'grow') { const x = Math.min(b.t / 0.9, 1); grow = 1 - Math.exp(-6 * x) * Math.cos(9 * x); if (x >= 1) { b.state = 'idle'; grow = 1; } }
+    b.u.uTear.value = tear; b.u.uGrow.value = Math.max(grow, 0.0001); b.u.uR.value = b.r; b.u.uAlpha.value = show;
+    b.m.visible = show > 0.01 && b.state !== 'gone';
+    if (dU.uPT.value[i] >= 0) { dU.uPT.value[i] += dt; if (dU.uPT.value[i] > 1.3) dU.uPT.value[i] = -1; }
+    const ru = b.ring.material.uniforms.uT; if (ru.value >= 0) { ru.value += dt; if (ru.value > 0.5) ru.value = -1; }
+    b.ring.quaternion.copy(camera.quaternion);
+    for (let j = 0; j < ORB; j++) {                            // orbiting micro bubbles
+      const a = fbClock * (0.5 + j * 0.13) + j * 2.4 + i, rr = b.r * (1.25 + 0.25 * Math.sin(j * 1.7 + fbClock * 0.3)) * (b.state === 'idle' || b.state === 'grow' ? grow : 0.001);
+      tmpB.copy(b.pos).addScaledVector(camRight, Math.cos(a) * rr).addScaledVector(camUp, Math.sin(a * 0.8) * rr * 0.9);
+      tmpB.z += Math.sin(a) * rr * 0.6; orbPos.set([tmpB.x, tmpB.y, tmpB.z], (i * ORB + j) * 3);
+    }
+    tmpA.copy(b.pos).project(camera); tmpB.copy(b.pos).addScaledVector(camRight, b.r).project(camera);    // proxy button over the bubble
+    b.screen.x = (tmpA.x * 0.5 + 0.5) * innerWidth; b.screen.y = (-tmpA.y * 0.5 + 0.5) * innerHeight;
+    b.screen.r = Math.abs((tmpB.x * 0.5 + 0.5) * innerWidth - b.screen.x);
+    const p = proxies[i], live = show > 0.6 && b.state === 'idle';
+    p.style.transform = `translate(${b.screen.x - b.screen.r}px, ${b.screen.y - b.screen.r}px)`; p.style.width = p.style.height = (b.screen.r * 2) + 'px';
+    p.tabIndex = live ? 0 : -1; p.classList.toggle('live', live);
+  });
+  orbGeo.attributes.position.needsUpdate = true; orbPts.visible = show > 0.01;
+  // the card springs out of the burst and stays inside the safe area
+  if (openCard >= 0) {
+    cardT += dt; const b = fbs[openCard];
+    if (show < 0.5 || cardT > 7) hideCard();
+    else {
+      const ct = Math.max(0, cardT - 0.12);                                        // the burst first, then the card
+      const s = reduced ? Math.min(cardT / 0.25, 1) : (ct === 0 ? 0 : 1 - Math.exp(-9 * ct) * Math.cos(13 * ct));
+      const w = cardEl.offsetWidth, h = cardEl.offsetHeight;
+      const safe = portrait ? [0.09, 0.14, 0.86, 0.76] : [0.03, 0.1, 0.97, 0.94];
+      const side = b.icon ? (b.screen.x > innerWidth * 0.55 ? -1 : 1) : 0;                     // the icon sits in the burst, the card beside it
+      const x = THREE.MathUtils.clamp(b.screen.x - w / 2 + side * (w / 2 + b.screen.r * 0.9), innerWidth * safe[0], innerWidth * safe[2] - w);
+      let y = THREE.MathUtils.clamp(b.screen.y - h / 2, innerHeight * safe[1], innerHeight * safe[3] - h);
+      if (portrait) { const cr = document.querySelector('.hero .copy')?.getBoundingClientRect();     // phones: keep the card below the hero words
+        if (cr && y < cr.bottom + 12) y = Math.min(cr.bottom + 12, innerHeight * safe[3] - h); }
+      if (b.icon) { b.icon.position.copy(b.pos); b.icon.scale.setScalar(Math.max(0.001, b.r * 1.5 * s));
+        const flat = ['zero', 'drop', 'glass', 'leaf'].includes(b.f.icon);                     // flat icons face the camera and sway
+        if (flat) { b.icon.quaternion.copy(camera.quaternion); b.icon.rotateY(Math.sin(cardT * 1.6) * 0.45); if (b.f.icon === 'drop') b.icon.rotateZ(Math.PI); }
+        else b.icon.rotation.y += dt * 0.8; }
+      cardEl.style.transform = `translate(${x}px, ${y}px)`; cardEl.style.setProperty('--s', reduced ? 1 : s.toFixed(3)); cardEl.style.opacity = reduced ? s : (portrait && cardT < 0.22 ? 0 : 1);  // phones: the burst first
+    }
+  }
+}
+
+/* =====================================================================
+   [KIT] SHOT RIG: frame a band of the object at any aspect, scroll-driven, eased + damped
+   ===================================================================== */
+const sections = [...document.querySelectorAll('.sec[data-shot]')];
+let poses = [], anchors = [], portrait = false;
+const tanHalf = () => Math.tan(THREE.MathUtils.degToRad(CONFIG.fov / 2));
+function computePoses() {
+  const aspect = innerWidth / innerHeight; portrait = aspect < 0.8;
+  poses = CONFIG.shots.map(s => {
+    const o = portrait ? s.p : s.d;
+    const bandH = s.band[1] - s.band[0], cy = (s.band[0] + s.band[1]) / 2;
+    let visH = bandH / o.f;
+    if (s.wide) { const need = (2 * CONFIG.variants.spacing + 1.4) / (portrait ? 0.92 : 0.6); visH = Math.max(visH, need / aspect); }
+    const dist = visH / (2 * tanHalf()), visW = visH * aspect;
+    const tx = (0.5 - o.ax) * visW, ly = (o.ay - 0.5) * visH;
+    return { cam: new THREE.Vector3(tx, cy + ly + s.tilt, dist), tgt: new THREE.Vector3(tx, cy + ly, 0), yaw: s.yaw, env: s.env, scrim: portrait ? s.scrim.p : s.scrim.d, place: s.place ?? 1 };
+  });
+  anchors = sections.map(s => s.offsetTop);
+  const p0 = poses[0], dz = p0.cam.z - word.position.z;
+  const wW = 2 * dz * tanHalf() * aspect * (portrait ? CONFIG.wordmark.widthP : CONFIG.wordmark.widthD);
+  word.scale.set(wW, wW, 1);
+  bkU.uPx.value = innerHeight / 900;
+  bubU.uPx.value = renderer.domElement.height / (2 * tanHalf());
+  dU.uPx.value = orbU.uPx.value = bubU.uPx.value; moteU.uPx.value = renderer.domElement.height / 900;
+}
+const smoother = t => t * t * t * (t * (t * 6 - 15) + 10);
+function poseAt(y) {
+  const last = anchors.length - 1;
+  if (y <= anchors[0]) return [0, 0, 0];
+  if (y >= anchors[last]) return [last, last, 0];
+  let i = 0; while (i < last - 1 && y >= anchors[i + 1]) i++;
+  const t = (y - anchors[i]) / (anchors[i + 1] - anchors[i]);
+  return [i, i + 1, smoother(THREE.MathUtils.clamp((t - 0.2) / 0.6, 0, 1))];
+}
+const cur = { cam: new THREE.Vector3(), tgt: new THREE.Vector3(), yaw: 0, env: 0 };
+const want = { cam: new THREE.Vector3(), tgt: new THREE.Vector3(), yaw: 0, env: 0, scrim: 0, place: 1 };
+const lerp = THREE.MathUtils.lerp;
+function updateWant() {
+  const [a, b, u] = poseAt(scrollPos());
+  want.cam.lerpVectors(poses[a].cam, poses[b].cam, u); want.tgt.lerpVectors(poses[a].tgt, poses[b].tgt, u);
+  want.yaw = lerp(poses[a].yaw, poses[b].yaw, u); want.env = lerp(poses[a].env, poses[b].env, u); want.scrim = lerp(poses[a].scrim, poses[b].scrim, u); want.place = lerp(poses[a].place, poses[b].place, u);
+  return a + u * (b - a);
+}
+function snap() { updateWant(); cur.cam.copy(want.cam); cur.tgt.copy(want.tgt); cur.yaw = want.yaw; cur.env = want.env; }
+
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); computePoses(); }
+addEventListener('resize', resize);
+resize();
+// ?shot=N: fake the scroll by moving the content (works in every screenshot tool)
+let stillY = null;
+function placeStill() {
+  if (STILL_SHOT === null) return;
+  stillY = SEC && document.getElementById(SEC) ? document.getElementById(SEC).offsetTop : anchors[Math.min(STILL_SHOT, anchors.length - 1)];
+  if (AT !== null) { const i = Math.min(Math.floor(AT), anchors.length - 2), t = AT - i; stillY = anchors[i] + (anchors[i + 1] - anchors[i]) * t; }
+  document.querySelectorAll('main, .foot, .plain').forEach(e => { e.style.transform = `translateY(${-stillY}px)`; });
+}
+placeStill(); addEventListener('resize', placeStill);
+function scrollPos() { return stillY ?? scrollY; }
+snap();
+
+/* =====================================================================
+   [KIT] THE ONE ACT: tap the lid -> pop with overshoot, spray burst, full fizz, short code-made sound.
+   ADAPT: the motion (twist, lift, light up) and the sound (band-passed noise = hiss; 30 ms at 2 kHz = click).
+   ===================================================================== */
+const act = document.getElementById('act'), actHint = document.getElementById('actHint');
+const HINT = { closed: actHint.dataset.closed, open: actHint.dataset.open };
+actHint.textContent = HINT.closed;
+let lidState = 'on', lidT = 0, fizzHold = 0, audio;
+function sfx() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const sr = audio.sampleRate, len = Math.floor(sr * 0.35), buf = audio.createBuffer(1, len, sr), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (i < sr * 0.015 ? 2.2 : 1);
+    const src = audio.createBufferSource(); src.buffer = buf;
+    const bp = audio.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 6000; bp.Q.value = 0.8;
+    const g = audio.createGain(); const t = audio.currentTime;
+    g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    src.connect(bp).connect(g).connect(audio.destination); src.start();
+  } catch (e) {}
+}
+function pop() { lidState = 'pop'; lidT = 0; fizzHold = 2; bubU.uPopT.value = 0; sfx(); actHint.textContent = HINT.open; }
+act.addEventListener('click', () => {
+  if (lidState === 'on') pop();
+  else { lidState = 'close'; lidT = 0; actHint.textContent = HINT.closed; }
+});
+const overshoot = t => { const s = 1.70158 * 1.2; t = t - 1; return t * t * ((s + 1) * t + s) + 1; };
+function updateLid(dt) {
+  lidT += dt;
+  if (bubU.uPopT.value >= 0) { bubU.uPopT.value += dt; if (bubU.uPopT.value > 1.5) bubU.uPopT.value = -1; }
+  // ADAPT the motion: TWIST seconds of turning up the thread (a live 3D cap shows it), then the pop with overshoot
+  const TWIST = capGLB || model ? 0.42 : 0;   // no live cap yet (plate): pop only
+  if (lidState === 'pop') {
+    const tw = TWIST ? Math.min(lidT / TWIST, 1) : 1, te = tw * tw * (3 - 2 * tw);
+    const e = overshoot(Math.min(Math.max(lidT - TWIST, 0) / 0.24, 1));
+    lid.rotation.y = -2.7 * te;                                     // about 155 degrees: one and a half thread starts
+    lid.position.y = L.y + 0.035 * te + 0.29 * e + Math.min(Math.max(0, lidT - TWIST - 0.24), 2) * 0.03;
+    lid.rotation.z = THREE.MathUtils.degToRad(25) * e;
+  } else if (lidState === 'close') {
+    const t = Math.min(lidT / 0.3, 1), e = t * t * (3 - 2 * t);
+    lid.position.y = lerp(lid.position.y, L.y, e); lid.rotation.z = lerp(lid.rotation.z, 0, e); lid.rotation.y = lerp(lid.rotation.y, 0, e);
+    if (t >= 1) { lidState = 'on'; lid.position.y = L.y; lid.rotation.z = 0; lid.rotation.y = 0; }
+  }
+}
+window.__pop = pop; // screenshot tools: ?shot=3&pop=0.6 shows the act frozen 0.6 s in
+window.__kitState = () => ({ yaw: hero.rotation.y, lidY: lid.position.y, lidRz: lid.rotation.z + lid.rotation.y, plates: plateSet ? [plateSet.a, plateSet.b] : null, sf: scrollPos() }); // test tools: motion per frame
+
+/* [KIT] variant rows: hover/tap steps that variant forward and tints the light pool */
+let picked = 0;
+const glowBase = C('--glow'), glowWant = new THREE.Color(), glowCur = C('--glow'), tmpV2 = new THREE.Color();
+rowsEls.forEach((r, i) => {
+  const pick = () => { picked = i; rowsEls.forEach(o => o.setAttribute('aria-pressed', o === r)); };
+  r.addEventListener('mouseenter', pick); r.addEventListener('click', pick); r.addEventListener('focus', pick);
+});
+
+/* [KIT] ?check: flag text over the object, outside the phone safe area, or clipped (shows up in screenshots) */
+function runCheck(shotIdx) {
+  const sec = sections[shotIdx]; if (!sec) return;
+  const msgs = [], scrimOn = poses[shotIdx].scrim >= 0.5;
+  const sil = [], right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  const outline = lathePts.filter((p, i) => i % 2 === 0).map(p => [p.x, p.y]).concat([[L.radius, L.y], [L.radius, L.y + L.height]]);
+  for (const [r, y] of outline) {
+    const c = new THREE.Vector3(0, y, 0).applyMatrix4(hero.matrixWorld);
+    const a = c.clone().addScaledVector(right, -r).project(camera), b = c.clone().addScaledVector(right, r).project(camera);
+    sil.push({ y: (-a.y * 0.5 + 0.5) * innerHeight, x0: (a.x * 0.5 + 0.5) * innerWidth, x1: (b.x * 0.5 + 0.5) * innerWidth });
+  }
+  sec.querySelectorAll('.label, .ln, .body, .actions > *, .spec div, .row').forEach(el => {
+    const R = el.getBoundingClientRect(); if (!R.width || el.closest('[data-overlap-ok]')) return;
+    const rg = document.createRange(); rg.selectNodeContents(el);
+    const boxes = el.matches('.body, .label, .ln') ? [...rg.getClientRects()] : [R]; // real text lines, not the column box
+    const hit = boxes.some(B => sil.some((s, i) => { const t = sil[i + 1]; if (!t) return false; // each outline segment as a box
+      return Math.max(s.y, t.y) > B.top && Math.min(s.y, t.y) < B.bottom && Math.max(s.x1, t.x1) > B.left && Math.min(s.x0, t.x0) < B.right; }));
+    if (!scrimOn && hit) { el.classList.add('chk-bad'); msgs.push('TEXT OVER OBJECT: ' + el.textContent.trim().slice(0, 30)); }
+    if (portrait && (R.left < innerWidth * 0.085 || R.right > innerWidth * 0.86 || R.top < innerHeight * 0.13 || R.bottom > innerHeight * 0.77)) { el.classList.add('chk-safe'); msgs.push('OUTSIDE PHONE SAFE AREA: ' + el.textContent.trim().slice(0, 30)); }
+  });
+  if (shotIdx === 0) fbs.forEach(b => {                                      // feature bubbles must not cover words
+    sec.querySelectorAll('.label, .ln, .body, .actions > *').forEach(el => { const rg = document.createRange(); rg.selectNodeContents(el);
+      const R = el.matches('.actions > *') ? el.getBoundingClientRect() : rg.getBoundingClientRect(); if (!R.width) return;
+      const cx = THREE.MathUtils.clamp(b.screen.x, R.left, R.right), cy = THREE.MathUtils.clamp(b.screen.y, R.top, R.bottom);
+      if (Math.hypot(b.screen.x - cx, b.screen.y - cy) < b.screen.r * 1.05) { el.classList.add('chk-bad'); msgs.push('BUBBLE OVER TEXT: ' + b.f.label); } }); });
+  if (labelTex && (shotIdx === CONFIG.print.shot || CONFIG.shots[shotIdx].wide)) {   // the print on the glass
+    if (printFit.lineW > PRINT_MAX || printFit.linePx < 32) msgs.push('PRINT LINE TOO LONG (CONFIG.printLine, keep it to 18 characters): ' + CONFIG.printLine);
+    if (plateCards.some(v => v.g.visible && v.cards.print && Math.abs(v.printOff || 0) + printFit.nameW / 2048 * Math.PI > 1.2)) msgs.push('BOTTLE NAME CUT AT THE GLASS EDGE: set this shot yaw = the print shot yaw');
+  }
+  sec.querySelectorAll('.h1, .h2').forEach(h => {                                // a word broken across two lines (EIGHTEE / N)
+    const tw = document.createTreeWalker(h, NodeFilter.SHOW_TEXT); let n;
+    while ((n = tw.nextNode())) for (const m of n.textContent.matchAll(/\S+/g)) { const rg = document.createRange(); rg.setStart(n, m.index); rg.setEnd(n, m.index + m[0].length);
+      const tops = new Set([...rg.getClientRects()].map(r => Math.round(r.top / 4))); if (tops.size > 1) { h.classList.add('chk-bad'); msgs.push('HEADLINE WORD BROKEN (shorter word or smaller --h1/--h2): ' + m[0]); } } });
+  sec.querySelectorAll('.h1, .h2').forEach(h => { if (h.scrollWidth > h.clientWidth + 2) { h.classList.add('chk-bad'); msgs.push('HEADLINE CLIPPED: ' + h.textContent.trim().slice(0, 30)); } });
+  if (msgs.length) { const d = document.createElement('div'); d.id = 'chk'; d.textContent = `shot ${shotIdx}:\n` + [...new Set(msgs)].join('\n'); document.body.appendChild(d); }
+}
+
+/* =====================================================================
+   [KIT] LOOP
+   ===================================================================== */
+let last = performance.now(), lastScroll = scrollPos(), fizz = 0, introT = STILL_SHOT !== null ? 99 : 0, slowFrames = 0, slowSum = 0, frameN = 0;
+const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
+if (matchMedia('(hover:hover) and (pointer:fine)').matches) addEventListener('pointermove', e => { pointer.x = e.clientX / innerWidth - 0.5; pointer.y = e.clientY / innerHeight - 0.5; });
+addEventListener('deviceorientation', e => { if (e.gamma == null) return; pointer.x = THREE.MathUtils.clamp(e.gamma / 60, -0.5, 0.5); pointer.y = THREE.MathUtils.clamp((e.beta - 45) / 90, -0.5, 0.5); });
+const fpop = params.has('fpop') ? parseInt(params.get('fpop'), 10) : null, ft = parseFloat(params.get('ft') || '0.15'), fhover = params.has('hover') ? parseInt(params.get('hover'), 10) : null;
+const lidWorld = new THREE.Vector3(), tmpV = new THREE.Vector3(), perfPx = new Uint8Array(4);
+const perf = window.__perf = { frames: [] };
+const scrimEl = document.getElementById('scrim');
+const popAt = params.has('pop') ? parseFloat(params.get('pop')) : null;
+let running = true;
+
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  const t0 = performance.now();
+  frameN++; if (frameN === 1) window.__firstFrame = performance.now();
+  if (popAt !== null && frameN === 3) { pop(); lidT = popAt; bubU.uPopT.value = popAt; }
+  const v = Math.abs(scrollPos() - lastScroll) / Math.max(dt, 1e-3) / innerHeight; lastScroll = scrollPos();
+  fizz = Math.max(fizz - dt / 1.2, Math.min(v / 1.5, 1));
+  if (fizzHold > 0) { fizzHold -= dt; fizz = 1; }
+  bubU.uFizz.value = fizz;
+  bubU.uClock.value += dt * (0.6 + 1.4 * fizz) * (reduced ? 0.5 : 1);
+  bkU.uClock.value += dt * (reduced ? 0 : 1);
+
+  const sf = updateWant();
+  const k = STILL_SHOT !== null ? 1 : 1 - Math.exp(-dt * (reduced ? 25 : CONFIG.damp));
+  cur.cam.lerp(want.cam, k); cur.tgt.lerp(want.tgt, k); cur.yaw += (want.yaw - cur.yaw) * k; cur.env += (want.env - cur.env) * k;
+
+  introT += dt;
+  const sweep = reduced ? 0 : 1 - smoother(Math.min(introT / 1.8, 1));
+  const settle = reduced ? 0 : 1 - smoother(Math.min(introT / 2.4, 1));
+  scene.environmentRotation.y = cur.env + CONFIG.studio.envRotateIntro * sweep;
+  pointer.sx += (pointer.x - pointer.sx) * k; pointer.sy += (pointer.y - pointer.sy) * k;
+  const sway = (reduced || STILL_SHOT !== null) ? 0 : 0.04 * Math.sin(now / 1000 * Math.PI * 2 / 9);
+  hero.rotation.y = cur.yaw + sway + THREE.MathUtils.degToRad(8) * settle + pointer.sx * 0.06;
+  camera.position.copy(cur.cam); camera.lookAt(cur.tgt); camera.updateMatrixWorld();
+  if (fhover !== null && fbs[fhover]) fbs[fhover].hoverWant = 1;
+  if (fpop !== null && fbs[fpop]) { const b = fbs[fpop];                       // ?fpop=i&ft=s: a pop frozen s seconds in (screenshots)
+    if (frameN === 3) popFeature(fpop);
+    if (frameN > 3) { b.t = ft - dt; b.state = ft < 0.09 ? 'tear' : 'gone'; dU.uPT.value[fpop] = ft < 1.3 ? ft - dt : -1; b.ring.material.uniforms.uT.value = ft < 0.5 ? ft - dt : -1; cardT = ft - dt; } }
+  if (fbs.length) updateFeatures(dt, sf, STILL_SHOT !== null);              // homes come from the un-parallaxed camera
+  camera.position.x += pointer.sx * 0.16; camera.position.y -= pointer.sy * 0.08; camera.lookAt(cur.tgt); // pointer/gyro parallax: near bubbles shift most
+  moteU.uClock.value += reduced ? 0 : dt;
+  placeMeshes.forEach((m, i) => { m.position.y = -(1 - want.place) * (6 + i * 2); });   // the range sinks away in shots that do not want it (place: 0)
+  bubU.uFocus.value = Math.hypot(camera.position.x, camera.position.z - hero.position.z) - 0.1; // focus near the object's axis: near and far bubbles soften
+  scrimEl.style.setProperty('--scrim', want.scrim.toFixed(3));
+  scrimEl.classList.toggle('flip', sections[Math.round(sf)]?.dataset.side === 'right');
+
+  // light pool follows the object; a picked variant tints it
+  glowWant.copy(glowBase); if (picked > 0 && sf > 3.5) glowWant.lerp(tmpV2.set(rowsEls[picked].dataset.tint), 0.35);
+  glowCur.lerp(glowWant, 1 - Math.exp(-dt * 7)); backU.uGlow.value.copy(glowCur);
+  const s = (backdrop.position.z - camera.position.z) / (0 - camera.position.z);
+  backU.uPoolC.value.set(camera.position.x * (1 - s), camera.position.y + (1.7 - camera.position.y) * s);
+
+  // wordmark: hero + last shot; rises away in between (everything moves up)
+  const wr = sf < 1 ? smoother(Math.min(sf, 1)) * 9 : sf > 3 ? -(1 - smoother(sf - 3)) * 9 : 30;
+  word.position.set(portrait ? cur.tgt.x : 0, CONFIG.wordmark.y + wr, word.position.z);
+
+  // variants rise in for the last shot; the picked one steps forward
+  const rise = smoother(THREE.MathUtils.clamp((sf - 3.2) / 0.8, 0, 1));
+  variants.forEach((vv, i) => {
+    vv.g.visible = rise > 0.001;
+    const fwd = picked === i + 1 ? 0.35 : 0;
+    vv.g.position.x = vv.side * CONFIG.variants.spacing; vv.g.position.y = -3.6 * (1 - rise);
+    vv.g.position.z += ((-CONFIG.variants.back + fwd) - vv.g.position.z) * (STILL_SHOT !== null ? 1 : k);
+    vv.g.rotation.y = hero.rotation.y + vv.side * 0.3;
+  });
+  hero.position.z += ((picked === 0 && sf > 3.5 ? 0.25 : 0) - hero.position.z) * k;
+
+  if (popAt !== null && frameN > 3) { lidT = popAt - dt; bubU.uPopT.value = popAt - dt; fizzHold = 1; } // frozen act for screenshots
+  updateLid(dt);
+  lidWorld.set(0, L.y + L.height / 2, 0).applyMatrix4(hero.matrixWorld);
+  tmpV.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(L.radius).add(lidWorld).project(camera);
+  lidWorld.project(camera);
+  const onLid = Math.abs(sf - ACT_SHOT) < 0.35;
+  if (Math.abs(sf - ACT_SHOT) > 0.7 && lidState === 'pop') { lidState = 'close'; lidT = 0; actHint.textContent = HINT.closed; }   // scrolled away: it screws back on
+  act.classList.toggle('on', onLid);
+  const cx = (lidWorld.x * 0.5 + 0.5) * innerWidth, cy = (-lidWorld.y * 0.5 + 0.5) * innerHeight;
+  act.style.transform = `translate(${cx}px, ${cy}px)`;
+  act.style.setProperty('--r', Math.max(Math.abs((tmpV.x * 0.5 + 0.5) * innerWidth - cx) + 4, 36) + 'px');
+
+  updatePlates(sf);
+  renderer.render(scene, camera);
+  if (PERF) { const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, perfPx); perf.frames.push(performance.now() - t0); }
+  if (CHECK && STILL_SHOT !== null && frameN === 3) runCheck(STILL_SHOT); // early: CLI screenshots may stop after few frames
+
+  slowSum += dt * 1000; slowFrames++;
+  if (slowFrames === 60) { if (slowSum / 60 > 20 && dpr > 1) { dpr = dpr > 1.5 ? 1.5 : 1; renderer.setPixelRatio(dpr); resize(); } slowSum = 0; slowFrames = 0; }
+  if (document.hidden) { running = false; return; }
+  requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !running) { running = true; last = performance.now(); requestAnimationFrame(frame); } });
+requestAnimationFrame(frame);
+window.__ready = true;
+}
+</script>
+</body>
+</html>
