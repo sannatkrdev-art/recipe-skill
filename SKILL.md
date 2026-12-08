@@ -1,6 +1,7 @@
 ---
 name: recipe
-description: Design recipe for landing pages and product websites. Use it whenever the user asks to make, build, design or create a landing page, product page, launch page, homepage, one-page site or website for a product, drink, brand, gadget or object ("make a landing page for my sparkling water brand", "build a website for my candle company", "I need a launch page for X"), even if they do not say "3D" or name this skill. Produces one directed, cinematic index.html with a 3D hero object lit like a studio photograph (for bottled drinks: ready photoreal bottle renders that turn on scroll, live three.js bubbles and a cap that twists off), adapted from a tested starter scene (scene-kit.html), and checks it with real screenshots before finishing. Not for dashboards, web apps, blogs or multi-page sites.
+description: >-
+  Design recipe for landing pages and product websites. Use it whenever the user asks to make, build, design or create a landing page, product page, launch page, homepage, one-page site or website for a product, drink, brand, gadget or object ("make a landing page for my sparkling water brand", "build a website for my candle company", "I need a launch page for X"), even if they do not say "3D" or name this skill. Produces one directed, cinematic index.html with a 3D hero object lit like a studio photograph (for bottled drinks: ready photoreal bottle renders that turn on scroll, live three.js bubbles and a cap that twists off), adapted from a tested starter scene (scene-kit.html), and checks it with real screenshots before finishing. Not for dashboards, web apps, blogs or multi-page sites.
 ---
 
 # Recipe: a cinematic landing page with a 3D hero, in about 10 minutes
